@@ -123,9 +123,14 @@ pub async fn import_secrets(hub: &Hub, dir: &Path) -> Result<Vec<String>> {
     Ok(set)
 }
 
-/// The systemd user unit that runs `exe serve` (`botler service install`).
-pub fn systemd_unit(exe: &Path) -> String {
+/// The systemd user unit that runs `exe serve` (`botler service install`), with `flags` (the
+/// global options install was given: data directory, config file, secrets) before `serve`.
+pub fn systemd_unit(exe: &Path, flags: &[(&str, &Path)]) -> String {
     let dir = exe.parent().map(|d| format!("{}:", d.display())).unwrap_or_default();
+    let mut command = systemd_word(&exe.display().to_string());
+    for (flag, value) in flags {
+        command.push_str(&format!(" {flag} {}", systemd_word(&value.display().to_string())));
+    }
     format!(
         "# botler hub as a systemd user service, written by `botler service install`.\n\
          [Unit]\n\
@@ -134,9 +139,9 @@ pub fn systemd_unit(exe: &Path) -> String {
          Wants=network-online.target\n\
          \n\
          [Service]\n\
-         # The data directory, address and mirror come from ~/.config/botler/config.toml (optional);\n\
-         # secrets from files in ~/.config/botler/secrets/ (optional).\n\
-         ExecStart={exe} serve\n\
+         # The data directory, address and mirror come from the config file (optional, `data`,\n\
+         # `listen`, `mirror`); secrets from files in the secrets directory (optional).\n\
+         ExecStart={command} serve\n\
          # SIGTERM goes to the hub only; it stops its agent containers, then exits. Anything left after\n\
          # the timeout is killed.\n\
          KillMode=mixed\n\
@@ -147,9 +152,19 @@ pub fn systemd_unit(exe: &Path) -> String {
          Environment=PATH={dir}%h/.cargo/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin\n\
          \n\
          [Install]\n\
-         WantedBy=default.target\n",
-        exe = exe.display()
+         WantedBy=default.target\n"
     )
+}
+
+/// `word` as one argument of a systemd command line: `%` doubled (specifiers), quoted when it
+/// holds whitespace, quotes or backslashes.
+fn systemd_word(word: &str) -> String {
+    let word = word.replace('%', "%%");
+    if word.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'' || c == '\\') {
+        format!("\"{}\"", word.replace('\\', "\\\\").replace('"', "\\\""))
+    } else {
+        word
+    }
 }
 
 /// Something the host lacks for the hub, and how to fix it.

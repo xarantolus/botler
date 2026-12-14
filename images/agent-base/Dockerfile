@@ -3,7 +3,7 @@
 # version always matches the running hub. Monorepo images extend this with `FROM botler/agent-base`.
 FROM docker.io/library/node:24-bookworm-slim
 
-ARG PI_VERSION=1.4.0
+ARG PI_VERSION=1.10.0
 ARG UV_VERSION=0.9.26
 
 RUN apt-get update \

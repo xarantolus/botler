@@ -29,6 +29,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 
+import type { Model } from "@earendil-works/pi-ai";
 import { compact, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import type { DeliveryEnvelope as Envelope, McpService, ToolDecl, TurnTool } from "./generated/index.js";
@@ -57,6 +58,28 @@ function thinkingCeiling(): Level | undefined {
 // changes a chat's context size; a threshold compaction below the current one is cancelled, so
 // a running chat follows the new size without a restart.
 const SETTINGS_FILE = "/botler/agent-dir/settings.json";
+
+const MODELS_FILE = "/botler/agent-dir/models.json";
+
+/** The fields of a model the hub sets in `models.json` `modelOverrides` (from OpenRouter's catalog). */
+type ModelOverride = Partial<Pick<Model<string>, "contextWindow" | "maxTokens" | "input">> & {
+  cost?: Partial<Model<string>["cost"]>;
+};
+type ModelsFile = { providers?: Record<string, { modelOverrides?: Record<string, ModelOverride> }> };
+
+/**
+ * `model` with the hub's override for it, if that changes anything. pi applies `modelOverrides`
+ * only to models it knows; for any other id it copies the provider's default model, window and
+ * prices included. Qwen4 35B, unknown to pi 1.4, got a 262k window that way while the hub set
+ * compaction for its 1M one: the threshold came out negative, so the chat compacted after every
+ * model call, and its costs were counted at the default model's prices.
+ */
+export function withOverride(model: Model<string>, override: ModelOverride | undefined): Model<string> | undefined {
+  if (!override) return undefined;
+  const merged = { ...model, ...override, cost: { ...model.cost, ...override.cost } };
+  const fields = (m: Model<string>) => JSON.stringify([m.contextWindow, m.maxTokens, m.input, m.cost]);
+  return fields(merged) === fields(model) ? undefined : merged;
+}
 
 const TOOLS_FILE = "/botler/agent-dir/tools.json";
 const TURN_TOOLS_FILE = "/botler/agent-dir/turn-tools.json";
@@ -273,7 +296,17 @@ export default function botler(pi: ExtensionAPI) {
   });
   pi.on("context", async (event) => ({ messages: withoutOldThinking(event.messages) }));
 
+  // pi.setModel emits model_select again, with the override applied: that one changes nothing.
+  const applyOverride = async (model: Model<string> | undefined) => {
+    if (!model) return;
+    const providers = loadJson<ModelsFile>(MODELS_FILE, {}).providers;
+    const fixed = withOverride(model, providers?.[model.provider]?.modelOverrides?.[model.id]);
+    if (fixed) await pi.setModel(fixed);
+  };
+  pi.on("model_select", async (event) => applyOverride(event.model));
+
   pi.on("session_start", async (_event, ctx) => {
+    await applyOverride(ctx.model);
     capThinking(ctx.model);
     for (const op of loadJson<TurnTool[]>(TURN_TOOLS_FILE, [])) {
       if (registered.has(op.name)) continue;

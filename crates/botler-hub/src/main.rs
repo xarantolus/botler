@@ -120,6 +120,7 @@ enum ServiceCommand {
     /// Only check whether this host has what the hub needs.
     Check,
     /// Check the host, write ~/.config/systemd/user/botler.service for this binary, enable and start it.
+    /// The unit passes on `--data`, `--config` and `--secrets-dir` as given here.
     Install,
     /// Stop and disable the service and remove its unit (the data directory stays).
     Uninstall,
@@ -145,13 +146,14 @@ fn default_data_dir() -> PathBuf {
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,botler=info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,botler=info,rmcp=warn".into()),
         )
         // Logs go to stderr: stdout is for command output (`botler token > file`).
         .with_writer(std::io::stderr)
         .init();
     let args = Args::parse();
     let host = host::HostConfig::load(&args.config)?;
+    let data_given = args.data.is_some();
     let data = args.data.or_else(|| host.data_dir()).unwrap_or_else(default_data_dir);
     // Absolute, so nothing depends on the working directory of the git or podman it runs.
     let paths = Paths::new(std::path::absolute(&data).context("resolving the data directory")?);
@@ -200,7 +202,15 @@ async fn main() -> anyhow::Result<()> {
             serve::serve(hub, shutdown_signal()).await?;
             Ok(())
         }
-        Command::Service { command } => service(command, host.runtime.as_deref()),
+        Command::Service { command } => {
+            // The unit runs the hub with the same files this command was given.
+            let mut flags = vec![("--config", std::path::absolute(&args.config)?)];
+            if data_given {
+                flags.push(("--data", paths.root.clone()));
+            }
+            flags.push(("--secrets-dir", std::path::absolute(&args.secrets_dir)?));
+            service(command, host.runtime.as_deref(), &flags)
+        }
         Command::Token { days } => {
             let hub = offline_hub(paths).await?;
             println!("{}", hub.tokens.issue(&Principal::User, chrono::Duration::days(days), chrono::Utc::now()));
@@ -298,7 +308,7 @@ fn check(runtime: Option<&str>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn service(command: ServiceCommand, runtime: Option<&str>) -> anyhow::Result<()> {
+fn service(command: ServiceCommand, runtime: Option<&str>, flags: &[(&str, PathBuf)]) -> anyhow::Result<()> {
     let home = std::env::var_os("HOME").context("HOME is not set")?;
     let unit = PathBuf::from(home).join(".config/systemd/user/botler.service");
     let systemctl = |args: &[&str]| -> anyhow::Result<()> {
@@ -319,7 +329,8 @@ fn service(command: ServiceCommand, runtime: Option<&str>) -> anyhow::Result<()>
             check(runtime)?;
             let exe = std::env::current_exe().context("finding this binary")?;
             std::fs::create_dir_all(unit.parent().context("unit path")?)?;
-            std::fs::write(&unit, host::systemd_unit(&exe))?;
+            let flags: Vec<(&str, &std::path::Path)> = flags.iter().map(|(f, p)| (*f, p.as_path())).collect();
+            std::fs::write(&unit, host::systemd_unit(&exe, &flags))?;
             systemctl(&["daemon-reload"])?;
             systemctl(&["enable", "--now", "botler"])?;
             println!("wrote {} and started it.", unit.display());

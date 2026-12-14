@@ -39,6 +39,9 @@ journalctl --user -u botler -f        # the sign-in link is logged here
 It checks the host first (rootless Podman, subordinate ids, git, lingering) and prints the fix
 for anything missing. Then it writes `~/.config/systemd/user/botler.service` for this binary, and
 enables and starts it. `botler service uninstall` removes the service again; your data stays.
+The service runs with the `--config`, `--data` and `--secrets-dir` given to `service install`, so
+an install that keeps everything in one folder runs as it is: `botler --config
+~/apps/botler/config.toml service install`, with `data` and `listen` set in that file.
 
 To try it in the foreground instead, run `botler serve`.
 

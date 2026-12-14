@@ -82,6 +82,8 @@ export default function (pi: ExtensionAPI) {
           nextId = 1;
           return result(`Cleared ${count} todos`);
         }
+        default:
+          throw new Error(`unknown action ${String(params.action)}: use list, add, toggle or clear`);
       }
     },
   });

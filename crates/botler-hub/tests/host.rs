@@ -64,8 +64,19 @@ fn the_config_file_is_optional_and_strict() {
 
 #[test]
 fn the_service_unit_runs_this_binary_with_podman_on_its_path() {
-    let unit = host::systemd_unit(std::path::Path::new("/home/me/apps/botler/bin/botler"));
+    let unit = host::systemd_unit(std::path::Path::new("/home/me/apps/botler/bin/botler"), &[]);
     assert!(unit.contains("\nExecStart=/home/me/apps/botler/bin/botler serve\n"), "{unit}");
     assert!(unit.contains("\nEnvironment=PATH=/home/me/apps/botler/bin:%h/.cargo/bin:"), "{unit}");
     assert!(unit.contains("\nKillMode=mixed\n") && unit.contains("\nWantedBy=default.target\n"), "{unit}");
+}
+
+#[test]
+fn the_service_unit_keeps_the_files_install_was_given() {
+    let p = std::path::Path::new;
+    let unit = host::systemd_unit(
+        p("/opt/botler"),
+        &[("--config", p("/home/me/apps/botler/config.toml")), ("--data", p("/home/me/my data/100%"))],
+    );
+    let want = "\nExecStart=/opt/botler --config /home/me/apps/botler/config.toml --data \"/home/me/my data/100%%\" serve\n";
+    assert!(unit.contains(want), "{unit}");
 }
