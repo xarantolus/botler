@@ -33,7 +33,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePo
 
 pub use breakers::Breaker;
 pub use channels::{ChannelBinding, ChannelStranger, OutboxItem};
-pub use deliveries::{Delivery, DeliveryStatus};
+pub use deliveries::{Delivery, DeliveryStatus, STOPPED};
 pub use devices::Device;
 pub use dialogs::{Dialog, DialogKind, DialogStatus, NewDialog, Priority};
 pub use documents::Document;

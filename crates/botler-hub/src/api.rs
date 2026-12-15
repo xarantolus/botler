@@ -60,6 +60,7 @@ pub fn router(hub: Arc<Hub>) -> Router {
         .route("/api/v1/uploads/{id}/{name}", get(get_upload))
         .route("/api/v1/sessions/{instance}/images/{entry}/{index}", get(session_image))
         .route("/api/v1/messages/{id}", delete(cancel_message))
+        .route("/api/v1/messages/{id}/send", post(send_now))
         .route("/api/v1/dialogs", get(dialogs))
         .route("/api/v1/dialogs/{id}/answer", post(answer_dialog))
         .route("/api/v1/dialogs/{id}/secrets", post(submit_secrets))
@@ -467,9 +468,43 @@ async fn user_message(
     user_only(&p)?;
     let files = crate::uploads::attach(&hub, &m.to, &m.files).await?;
     let payload = MessagePayload { text: m.text, files, mode: Some(m.mode), via: None };
-    let ev = user_event(BuiltinPayload::Message(payload))?.to(m.to);
-    let ev = hub.emit(ev).await?;
+    send_user(&hub, m.to, payload).await
+}
+
+/// Send the user's message to `to`. An interrupt aborts the running turn first.
+async fn send_user(hub: &Hub, to: String, payload: MessagePayload) -> ApiResult<Json<EventPosted>> {
+    if payload.mode == Some(SendMode::Interrupt)
+        && let Some(inst) = hub.store.resolve_instance(&to).await?
+    {
+        crate::agents::abort_turn(hub, &inst.name).await?;
+    }
+    let ev = hub.emit(user_event(BuiltinPayload::Message(payload))?.to(to)).await?;
     Ok(Json(EventPosted { event_id: ev.id }))
+}
+
+/// Send a queued or held message of the user now: taken back and sent again as a steer (read
+/// once the running tool calls are done; at once by an idle agent).
+async fn send_now(
+    State(hub): State<AppState>,
+    Extension(p): Extension<Principal>,
+    Path(delivery): Path<String>,
+) -> ApiResult<Json<EventPosted>> {
+    let (d, mut m) = own_waiting(&hub, &p, &delivery).await?;
+    if !hub.store.cancel_pending(&delivery, "sent again now").await? {
+        return Err(ApiError(StatusCode::CONFLICT, "the message was already delivered".into()));
+    }
+    m.mode = Some(SendMode::Steer);
+    send_user(&hub, d.instance, m).await
+}
+
+/// A message of the user's (`delivery`) and what it says: only the user's own may be changed.
+async fn own_waiting(hub: &Hub, p: &Principal, delivery: &str) -> ApiResult<(botler_store::Delivery, MessagePayload)> {
+    user_only(p)?;
+    let d = hub.store.delivery(delivery).await?;
+    let ev = hub.store.event(&d.event_id).await?;
+    let m = ev.user_message().map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, format!("unreadable: {e}")))?;
+    let m = m.ok_or_else(|| ApiError(StatusCode::FORBIDDEN, "only your own messages can be changed".into()))?;
+    Ok((d, m))
 }
 
 /// Take back a message of the user that is not delivered yet (queued while the agent works).
@@ -478,11 +513,7 @@ async fn cancel_message(
     Extension(p): Extension<Principal>,
     Path(delivery): Path<String>,
 ) -> ApiResult<Json<Cancelled>> {
-    user_only(&p)?;
-    let d = hub.store.delivery(&delivery).await?;
-    if hub.store.event(&d.event_id).await?.source != Source::User {
-        return Err(ApiError(StatusCode::FORBIDDEN, "only your own messages can be taken back".into()));
-    }
+    own_waiting(&hub, &p, &delivery).await?;
     if !hub.store.cancel_pending(&delivery, "taken back by the user").await? {
         return Err(ApiError(StatusCode::CONFLICT, "the message was already delivered".into()));
     }
@@ -505,7 +536,7 @@ async fn queued(
     for id in steered.iter().filter(|id| !in_session.contains(id.as_str())) {
         deliveries.push((hub.store.delivery(id).await?, true));
     }
-    deliveries.extend(hub.store.pending_deliveries(instance).await?.into_iter().map(|d| (d, false)));
+    deliveries.extend(hub.store.waiting_deliveries(instance).await?.into_iter().map(|d| (d, false)));
     let mut out = Vec::new();
     for (d, handed_over) in deliveries {
         let ev = hub.store.event(&d.event_id).await?;
@@ -516,6 +547,10 @@ async fn queued(
             continue;
         };
         out.push(QueuedMessage {
+            held: (d.status == botler_store::DeliveryStatus::Held).then(|| match d.note.as_deref() {
+                Some(botler_store::STOPPED) => "held since you stopped the chat".to_string(),
+                note => format!("held by the breaker on {}", note.unwrap_or("this chat")),
+            }),
             delivery: d.id,
             text: m.text,
             at: d.created_at,

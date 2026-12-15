@@ -2,7 +2,8 @@
 // Writing to a chat: Enter sends, Shift+Enter adds a line. While the agent works, a sent message
 // reaches it once its running tool calls are done, before its next model call (pi's steer: a
 // running tool is never stopped); Ctrl/Cmd+Enter, or "When done", queues it instead (the hub
-// holds it until the agent is done; it can be taken back until then). A message to an archived chat
+// holds it until the agent is done; it can be taken back or sent at once until then); Alt+Enter, or
+// "Interrupt", stops the running turn and starts a new one with it. A message to an archived chat
 // restores it; one to a sleeping agent wakes it. Files attach with the paperclip, by dropping
 // them on the composer or by pasting (images): each uploads right away and goes with the message.
 // The draft and its uploaded files are kept per chat in this browser (lib/drafts.ts) until sent.
@@ -209,6 +210,7 @@ defineExpose({ focus: () => prompt.value?.textareaRef?.focus() });
       @keydown.tab.exact="(e: KeyboardEvent) => suggested.length && (e.preventDefault(), complete(suggested[0]!))"
       @keydown.enter.ctrl.exact.prevent="send('queue')"
       @keydown.enter.meta.exact.prevent="send('queue')"
+      @keydown.enter.alt.exact.prevent="send(busy ? 'interrupt' : 'steer')"
     >
       <template v-if="attachments.length" #header>
         <ul class="flex flex-wrap gap-1.5 px-1 pt-1" aria-label="Attached files">
@@ -236,7 +238,8 @@ defineExpose({ focus: () => prompt.value?.textareaRef?.focus() });
           <span v-if="failed" class="truncate text-error">Remove the files that failed to upload to send.</span>
           <span v-else-if="hint" class="truncate">{{ hint }}</span>
           <span v-else-if="busy" class="hidden items-center gap-1 sm:inline-flex">
-            <UKbd value="enter" size="sm" /> to send after the running step, <UKbd value="ctrl" size="sm" /><UKbd value="enter" size="sm" /> when done
+            <UKbd value="enter" size="sm" /> after the running step, <UKbd value="ctrl" size="sm" /><UKbd value="enter" size="sm" /> when done,
+            <UKbd value="alt" size="sm" /><UKbd value="enter" size="sm" /> interrupt
           </span>
           <span v-else class="hidden items-center gap-1 sm:inline-flex">
             <UKbd value="enter" size="sm" /> to send, <UKbd value="shift" size="sm" /><UKbd value="enter" size="sm" /> for a new line
@@ -251,6 +254,17 @@ defineExpose({ focus: () => prompt.value?.textareaRef?.focus() });
             variant="ghost"
             :disabled="!canSend || sending"
             @click="send('queue')"
+          />
+        </UTooltip>
+        <UTooltip v-if="busy" text="Stop the running turn and start a new one with this message (Alt+Enter)">
+          <UButton
+            icon="i-lucide-zap"
+            label="Interrupt"
+            size="sm"
+            color="warning"
+            variant="ghost"
+            :disabled="!canSend || sending"
+            @click="send('interrupt')"
           />
         </UTooltip>
         <UChatPromptSubmit :loading="sending || uploading" :disabled="!canSend" color="primary" aria-label="Send" @click="sendFiles" />

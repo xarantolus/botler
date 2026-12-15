@@ -286,6 +286,8 @@ pub struct QueuedMessage {
     /// Handed to pi already (a steer it adds once the running tool calls are done): it can no
     /// longer be taken back.
     pub handed_over: bool,
+    /// Held instead of waiting for its turn: why, to show (the chat was stopped, or a breaker).
+    pub held: Option<String>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -499,6 +501,7 @@ routes! {
     send_message: POST "/api/v1/messages", body: UserMessage => EventPosted;
     upload: PUT "/api/v1/uploads", query: UploadQuery => crate::uploads::Uploaded;
     cancel_message: DELETE "/api/v1/messages/{id}" => Cancelled;
+    send_now: POST "/api/v1/messages/{id}/send" => EventPosted;
     dialogs: GET "/api/v1/dialogs" => Dialogs;
     answer_dialog: POST "/api/v1/dialogs/{id}/answer", body: Answer => DialogAnswer;
     submit_secrets: POST "/api/v1/dialogs/{id}/secrets", body: Submission => SecretsOutcome;

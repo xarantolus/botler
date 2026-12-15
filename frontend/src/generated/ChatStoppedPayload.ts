@@ -22,6 +22,10 @@ aborted: boolean,
  */
 cancelled: number, 
 /**
+ * The user's queued messages, held until the user sends or takes them back.
+ */
+held: number, 
+/**
  * When stopped along with an ancestor (`cascade`): that ancestor.
  */
 with?: string, };

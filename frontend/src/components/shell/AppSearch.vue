@@ -68,7 +68,7 @@ const groups = computed((): CommandPaletteGroup<CommandPaletteItem>[] => {
       items: [
         { label: "New chat", icon: "i-lucide-square-pen", onSelect: () => (shell.newChat = true) },
         ...(currentChat.value
-          ? [{ label: "Stop this chat…", suffix: currentChat.value, icon: "i-lucide-octagon-x", onSelect: () => void stopChat(currentChat.value!) }]
+          ? [{ label: "Stop this chat…", suffix: currentChat.value, icon: "i-lucide-octagon-x", onSelect: () => void stopChat(currentChat.value!, true) }]
           : []),
         ...(currentInstance.value?.persistent && currentInstance.value.state !== "archived"
           ? [

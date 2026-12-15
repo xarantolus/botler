@@ -334,12 +334,14 @@ pub const BUILTIN: &[BuiltinEvent] = &[
     },
     BuiltinEvent {
         kind: kinds::CHAT_STOPPED,
-        summary: "The user stopped a chat: its turn was aborted and what was queued for it cancelled.",
+        summary: "The user stopped a chat: its turn was aborted, the user's queued messages held for the user \
+                  to send or take back, and the rest of its queue cancelled.",
         fields: &[
             ("chat", "the stopped chat (you, or a chat you started)"),
             ("reason", "why, if the user said"),
             ("aborted", "whether a turn was running"),
-            ("cancelled", "how many queued messages and events were cancelled"),
+            ("cancelled", "how many queued messages from others and events were cancelled"),
+            ("held", "how many of the user's queued messages are held"),
             ("with", "the ancestor it was stopped along with, if any"),
         ],
         follow_up: &[],

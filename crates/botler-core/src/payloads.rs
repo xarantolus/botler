@@ -52,9 +52,13 @@ pub struct Via {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum SendMode {
+    /// Held until the agent's run is over.
     #[default]
     Queue,
+    /// Read once its running tool calls are done, before its next model call.
     Steer,
+    /// Stops the running turn first and starts a new one with this message.
+    Interrupt,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
@@ -349,6 +353,9 @@ pub struct ChatStoppedPayload {
     pub aborted: bool,
     /// Queued deliveries that were cancelled instead of delivered.
     pub cancelled: u64,
+    /// The user's queued messages, held until the user sends or takes them back.
+    #[serde(default)]
+    pub held: u64,
     /// When stopped along with an ancestor (`cascade`): that ancestor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

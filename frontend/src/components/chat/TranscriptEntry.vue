@@ -25,17 +25,18 @@ const waitsFor = computed(() => {
   const q = props.message.metadata?.queued;
   if (!q) return null;
   if (q.handed_over) return "it reads this once its running tool is done";
+  if (q.held) return q.held;
   return props.queuedNote ?? (q.mode === "queue" ? "delivered when the agent is done" : "delivered when the agent is ready");
 });
 
-/** Take back a queued message (the hub refuses once it is delivered). */
-async function cancel() {
+/** Take back a queued message, or send it at once (the hub refuses once it is delivered). */
+async function act(action: "cancel_message" | "send_now") {
   const id = props.message.metadata?.delivery;
   if (!id) return;
   try {
-    await call("cancel_message", { params: { id } });
+    await call(action, { params: { id } });
   } catch (e) {
-    notifyError("Could not take the message back", e);
+    notifyError(action === "send_now" ? "Could not send the message" : "Could not take the message back", e);
   }
   await refreshSession(props.instance);
 }
@@ -68,6 +69,7 @@ function sideProps(m: TranscriptMessage) {
       <div class="flex items-center gap-1.5 pt-1 text-xs text-dimmed">
         <template v-if="message.metadata?.queued">
           <UBadge v-if="message.metadata.queued.handed_over" color="neutral" variant="subtle" size="sm" icon="i-lucide-send" label="sent" />
+          <UBadge v-else-if="message.metadata.queued.held" color="warning" variant="subtle" size="sm" icon="i-lucide-pause" label="held" />
           <UBadge v-else color="neutral" variant="subtle" size="sm" icon="i-lucide-clock" label="queued" />
           <span>{{ waitsFor }}</span>
           <UButton
@@ -78,7 +80,17 @@ function sideProps(m: TranscriptMessage) {
             variant="ghost"
             aria-label="Take back"
             title="Take back"
-            @click="cancel"
+            @click="act('cancel_message')"
+          />
+          <UButton
+            v-if="!message.metadata.queued.handed_over"
+            icon="i-lucide-send-horizontal"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            label="Send now"
+            title="Send it now: read once the running step is done"
+            @click="act('send_now')"
           />
         </template>
         <template v-else-if="message.role === 'user'">

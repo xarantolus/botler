@@ -42,7 +42,7 @@ export interface MessageMeta {
    * Sent by the user, not in the session yet: held by the hub (`delivery` cancels it) or, when
    * handed over, a steer pi adds once its running tool calls are done.
    */
-  queued?: Pick<QueuedMessage, "mode" | "handed_over">;
+  queued?: Pick<QueuedMessage, "mode" | "handed_over" | "held">;
   /** Still being written (the live tail). */
   live?: boolean;
   /** Files sent with a message (by the user or an agent). */
@@ -333,7 +333,7 @@ export function withInFlight(session: SessionTranscript, items: SessionItem[], i
       id: `queued:${q.delivery}`,
       role: "user",
       parts: [{ type: "text", text: q.text }],
-      metadata: { at: q.at, queued: { mode: q.mode, handed_over: q.handed_over }, delivery: q.delivery },
+      metadata: { at: q.at, queued: { mode: q.mode, handed_over: q.handed_over, held: q.held }, delivery: q.delivery },
     });
   }
 

@@ -63,7 +63,8 @@ impl Op for StopChat {
     }
 }
 
-/// Abort `chat`'s turn, cancel its queue and pending retry, and tell it and its parent.
+/// Abort `chat`'s turn, hold the user's queued messages, cancel the rest of its queue and its
+/// pending retry, and tell it and its parent.
 async fn stop(
     hub: &Hub,
     chat: &str,
@@ -71,24 +72,15 @@ async fn stop(
     with: Option<String>,
 ) -> Result<ChatStoppedPayload, OpError> {
     let parent = hub.store.instance(chat).await?.parent;
-    let aborted = match hub.agents.get(chat).await {
-        Some(agent) if agent.busy() => {
-            // The parent hears of it as `chat.stopped`, not as the end of an ordinary turn.
-            if let Some(p) = &parent {
-                agent.record_message(p);
-            }
-            agent.abort().await.map_err(crate::hub::HubError::from)?;
-            true
-        }
-        _ => false,
-    };
+    let aborted = crate::agents::abort_turn(hub, chat).await?;
     // Ended now, even if the hub stops before pi reports the abort: a stopped chat is not resumed.
     hub.store.end_turn(chat, true).await?;
     let note = format!("stopped by the user{}", reason.as_deref().map(|r| format!(": {r}")).unwrap_or_default());
+    let held = hub.store.hold_user_messages(chat).await?;
     let cancelled = hub.store.cancel_deliveries(chat, &note).await?;
     hub.store.clear_turn_retry(chat).await?;
-    let payload = ChatStoppedPayload { chat: chat.into(), reason, aborted, cancelled, with };
-    tracing::info!(chat, aborted, cancelled, "chat stopped by the user");
+    let payload = ChatStoppedPayload { chat: chat.into(), reason, aborted, cancelled, held, with };
+    tracing::info!(chat, aborted, cancelled, held, "chat stopped by the user");
     router::note(hub, chat, BuiltinPayload::ChatStopped(payload.clone())).await?;
     if let Some(parent) = parent
         && hub.store.find_instance(&parent).await?.is_some()

@@ -16,6 +16,9 @@ text_enum!(DeliveryStatus {
     Cancelled = "cancelled",
 });
 
+/// The note of a user's message held because the user stopped the chat.
+pub const STOPPED: &str = "the chat was stopped";
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, ts_rs::TS)]
 pub struct Delivery {
     pub id: String,
@@ -204,7 +207,9 @@ impl Store {
 
     /// Drop a delivery that is still pending; false if it is not (delivered, or dropped already).
     pub async fn cancel_pending(&self, id: &str, note: &str) -> Result<bool> {
-        let r = sqlx::query("UPDATE deliveries SET status = 'dropped', note = ? WHERE id = ? AND status = 'pending'")
+        let r = sqlx::query(
+            "UPDATE deliveries SET status = 'dropped', note = ? WHERE id = ? AND status IN ('pending', 'held')",
+        )
             .bind(note)
             .bind(id)
             .execute(&self.pool)
@@ -212,13 +217,41 @@ impl Store {
         Ok(r.rows_affected() == 1)
     }
 
-    /// Cancel everything queued for `instance` (pending and held). Returns how many.
+    /// Hold the user's messages queued for `instance` (the chat was stopped): they wait, with
+    /// [`STOPPED`] as the note, until the user sends or takes them back. Returns how many.
+    pub async fn hold_user_messages(&self, instance: &str) -> Result<u64> {
+        let r = sqlx::query(
+            "UPDATE deliveries SET status = 'held', note = ? WHERE instance = ? AND status = 'pending' \
+             AND event_id IN (SELECT id FROM events WHERE source = 'user' AND kind = 'message')",
+        )
+        .bind(STOPPED)
+        .bind(instance)
+        .execute(&self.pool)
+        .await?;
+        Ok(r.rows_affected())
+    }
+
+    /// What waits for `instance`: pending and held deliveries, oldest first.
+    pub async fn waiting_deliveries(&self, instance: &str) -> Result<Vec<Delivery>> {
+        let rows = sqlx::query(
+            "SELECT * FROM deliveries WHERE status IN ('pending', 'held') AND instance = ? ORDER BY created_at, id",
+        )
+        .bind(instance)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(row).collect()
+    }
+
+    /// Cancel everything queued for `instance` (pending and held), except the user's messages
+    /// held by a stop. Returns how many.
     pub async fn cancel_deliveries(&self, instance: &str, note: &str) -> Result<u64> {
         let r = sqlx::query(
-            "UPDATE deliveries SET status = 'cancelled', note = ? WHERE instance = ? AND status IN ('pending', 'held')",
+            "UPDATE deliveries SET status = 'cancelled', note = ? WHERE instance = ? \
+             AND (status = 'pending' OR (status = 'held' AND note IS NOT ?))",
         )
         .bind(note)
         .bind(instance)
+        .bind(STOPPED)
         .execute(&self.pool)
         .await?;
         Ok(r.rows_affected())

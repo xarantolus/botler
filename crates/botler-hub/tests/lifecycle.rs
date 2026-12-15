@@ -80,7 +80,7 @@ async fn stopping_aborts_cancels_cascades_and_tells_chat_and_parent() {
     assert_eq!(stopped[0]["chat"], child.as_str());
     assert_eq!(stopped[0]["aborted"], true);
     assert_eq!(stopped[1]["chat"], grandchild.as_str());
-    assert_eq!(stopped[1]["cancelled"], 1);
+    assert_eq!((stopped[1]["cancelled"].as_u64(), stopped[1]["held"].as_u64()), (Some(0), Some(1)));
     assert_eq!(stopped[1]["with"], child.as_str());
     settle().await;
     assert!(!e.hub.agents.get(&child).await.unwrap().busy(), "the turn ended");
@@ -90,10 +90,9 @@ async fn stopping_aborts_cancels_cascades_and_tells_chat_and_parent() {
         "no end-of-turn notice wakes the parent"
     );
 
-    // The cancelled delivery is recorded, not lost.
+    // The user's queued message is held for the user to send or take back, not lost.
     let d = e.hub.store.delivery(&queued_id).await.unwrap();
-    assert_eq!(d.status, DeliveryStatus::Cancelled);
-    assert!(d.note.unwrap().contains("wrong approach"));
+    assert_eq!((d.status, d.note.as_deref()), (DeliveryStatus::Held, Some(botler_store::STOPPED)));
     // Each chat and each parent gets a quiet note.
     assert_eq!(queued(&e, &grandchild).await, [("chat.stopped".to_string(), true)]);
     assert!(queued(&e, &parent).await.contains(&("chat.stopped".to_string(), true)));
@@ -110,6 +109,10 @@ async fn stopping_aborts_cancels_cascades_and_tells_chat_and_parent() {
     let notes = e.fake.notes(&agents::container_name(&e.hub, &grandchild));
     assert!(notes.iter().any(|n| n.contains("chat.stopped") && n.contains("wrong approach")), "{notes:?}");
     assert!(e.fake.prompts(&agents::container_name(&e.hub, &grandchild)).last().unwrap().contains("start over"));
+    // The held message waits for the user, through a new message and a second stop.
+    assert_eq!(e.hub.store.delivery(&queued_id).await.unwrap().status, DeliveryStatus::Held);
+    ops::call(&e.hub, &user(), "stop_chat", json!({"chat": grandchild})).await.unwrap();
+    assert_eq!(e.hub.store.delivery(&queued_id).await.unwrap().status, DeliveryStatus::Held);
 }
 
 #[tokio::test]

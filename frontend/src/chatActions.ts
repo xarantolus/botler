@@ -8,26 +8,39 @@ import { confirm } from "./confirm";
 import { notifyError, notifySuccess } from "./notify";
 import { refreshInstances, refreshSession } from "./store";
 
-/** Stop a chat after confirming: abort its turn and cancel its queue, optionally its children's. */
-export async function stopChat(chat: string): Promise<void> {
-  const ok = await confirm({
-    title: "Stop this chat?",
-    description: "Its running turn is aborted and the messages queued for it are cancelled. It reads your reason when it next wakes.",
-    confirmLabel: "Stop",
-    color: "error",
-    check: { label: "Also stop the chats it spawned" },
-    reason: { label: "Reason", placeholder: "What it should do differently" },
-  });
-  if (!ok) return;
+/**
+ * Stop a chat: abort its turn. Your queued messages are held (send or take each back); what
+ * others queued for it is cancelled. `ask` first asks for a reason and whether to stop the chats
+ * it spawned too.
+ */
+export async function stopChat(chat: string, ask = false): Promise<void> {
+  let cascade = false;
+  let reason: string | undefined;
+  if (ask) {
+    const ok = await confirm({
+      title: "Stop this chat?",
+      description:
+        "Its running turn is aborted. Your queued messages are held until you send or take them back; what others queued for it is cancelled. It reads your reason when it next wakes.",
+      confirmLabel: "Stop",
+      color: "error",
+      check: { label: "Also stop the chats it spawned" },
+      reason: { label: "Reason", placeholder: "What it should do differently" },
+    });
+    if (!ok) return;
+    cascade = ok.checked;
+    reason = ok.reason || undefined;
+  }
   try {
-    const r = await call("stop_chat", { body: { chat, cascade: ok.checked, reason: ok.reason || undefined } });
+    const r = await call("stop_chat", { body: { chat, cascade, reason } });
     const aborted = r.stopped.filter((s) => s.aborted).length;
     const cancelled = r.stopped.reduce((n, s) => n + s.cancelled, 0);
+    const held = r.stopped.reduce((n, s) => n + s.held, 0);
     const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
     const what = [
       ...(r.stopped.length > 1 ? [`${r.stopped.length} chats`] : []),
       ...(aborted ? [`${plural(aborted, "turn")} aborted`] : []),
-      ...(cancelled ? [`${plural(cancelled, "queued message")} cancelled`] : []),
+      ...(held ? [`${plural(held, "queued message")} of yours held`] : []),
+      ...(cancelled ? [`${plural(cancelled, "queued message")} from others cancelled`] : []),
     ];
     notifySuccess("Stopped", what.join(", ") || "Nothing was running.");
   } catch (e) {

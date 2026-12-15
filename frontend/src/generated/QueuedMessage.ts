@@ -10,4 +10,8 @@ delivery: string, text: string, at: string, mode: SendMode,
  * Handed to pi already (a steer it adds once the running tool calls are done): it can no
  * longer be taken back.
  */
-handed_over: boolean, };
+handed_over: boolean, 
+/**
+ * Held instead of waiting for its turn: why, to show (the chat was stopped, or a breaker).
+ */
+held: string | null, };

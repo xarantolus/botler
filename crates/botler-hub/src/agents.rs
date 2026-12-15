@@ -1447,6 +1447,18 @@ async fn free_name(hub: &Hub, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Abort `chat`'s running turn, if one runs (the user's stop or interrupt); whether one did.
+/// pi returns once the agent is idle, so what is delivered next starts a new turn. Its parent
+/// does not hear of it as the end of an ordinary turn.
+pub async fn abort_turn(hub: &Hub, chat: &str) -> Result<bool> {
+    let Some(agent) = hub.agents.get(chat).await.filter(|a| a.busy()) else { return Ok(false) };
+    if let Some(parent) = hub.store.instance(chat).await?.parent {
+        agent.record_message(&parent);
+    }
+    agent.abort().await?;
+    Ok(true)
+}
+
 /// Stop an agent shortly after its current tool call returns (archiving).
 pub async fn stop_after_reply(hub: &Hub, instance: &str) {
     if let Some(agent) = hub.agents.get(instance).await {

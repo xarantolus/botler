@@ -131,6 +131,7 @@ export interface Routes {
   send_message: { method: "POST"; path: "/api/v1/messages"; params: Record<string, never>; query: never; body: UserMessage; response: EventPosted };
   upload: { method: "PUT"; path: "/api/v1/uploads"; params: Record<string, never>; query: UploadQuery; body: never; response: Uploaded };
   cancel_message: { method: "DELETE"; path: "/api/v1/messages/{id}"; params: { id: string }; query: never; body: never; response: Cancelled };
+  send_now: { method: "POST"; path: "/api/v1/messages/{id}/send"; params: { id: string }; query: never; body: never; response: EventPosted };
   dialogs: { method: "GET"; path: "/api/v1/dialogs"; params: Record<string, never>; query: never; body: never; response: Dialogs };
   answer_dialog: { method: "POST"; path: "/api/v1/dialogs/{id}/answer"; params: { id: string }; query: never; body: Answer; response: DialogAnswer };
   submit_secrets: { method: "POST"; path: "/api/v1/dialogs/{id}/secrets"; params: { id: string }; query: never; body: Submission; response: SecretsOutcome };
@@ -212,6 +213,7 @@ export const ROUTES: { [K in keyof Routes]: { method: Routes[K]["method"]; path:
   send_message: { method: "POST", path: "/api/v1/messages" },
   upload: { method: "PUT", path: "/api/v1/uploads" },
   cancel_message: { method: "DELETE", path: "/api/v1/messages/{id}" },
+  send_now: { method: "POST", path: "/api/v1/messages/{id}/send" },
   dialogs: { method: "GET", path: "/api/v1/dialogs" },
   answer_dialog: { method: "POST", path: "/api/v1/dialogs/{id}/answer" },
   submit_secrets: { method: "POST", path: "/api/v1/dialogs/{id}/secrets" },

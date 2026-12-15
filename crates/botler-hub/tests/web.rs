@@ -258,6 +258,37 @@ async fn queued_messages_wait_for_the_turn_and_can_be_taken_back() {
     let delivered = e.hub.store.last_delivered(&chat).await.unwrap().unwrap().id;
     assert_eq!(req("DELETE", &format!("/api/v1/messages/{delivered}"), None).await.0, StatusCode::CONFLICT);
     assert_eq!(req("DELETE", &format!("/api/v1/messages/{id}"), None).await.0, StatusCode::CONFLICT);
+
+    // An interrupt stops the running turn ("later" is still held by the fake) and starts a new one.
+    assert!(e.hub.agents.get(&chat).await.unwrap().busy());
+    req("POST", "/api/v1/messages", Some(say("change of plan", "interrupt"))).await;
+    pump().await;
+    let behaviors = e.fake.prompt_behaviors(&container);
+    assert!(e.fake.prompts(&container).last().unwrap().contains("change of plan"));
+    assert_eq!(behaviors.last().unwrap(), &None, "a new turn, not a steer");
+
+    // Stop keeps the user's queued messages, held; one is sent at once, one taken back.
+    req("POST", "/api/v1/messages", Some(say("keep me", "queue"))).await;
+    req("POST", "/api/v1/messages", Some(say("me too", "queue"))).await;
+    e.route().await;
+    let stop = req("POST", "/api/v1/ops/stop_chat", Some(json!({"chat": chat}))).await;
+    assert_eq!(stop.1["stopped"][0]["held"], 2, "{stop:?}");
+    pump().await;
+    let (_, view) = req("GET", &session, None).await;
+    let held: Vec<(String, Value)> =
+        view["queued"].as_array().unwrap().iter().map(|q| (q["text"].as_str().unwrap().into(), q["held"].clone())).collect();
+    let why = json!("held since you stopped the chat");
+    assert_eq!(held, [("keep me".to_string(), why.clone()), ("me too".to_string(), why)]);
+    let before = e.fake.prompts(&container).len();
+    let ids: Vec<String> =
+        view["queued"].as_array().unwrap().iter().map(|q| q["delivery"].as_str().unwrap().to_string()).collect();
+    assert_eq!(req("POST", &format!("/api/v1/messages/{}/send", ids[0]), None).await.0, StatusCode::OK);
+    assert_eq!(req("DELETE", &format!("/api/v1/messages/{}", ids[1]), None).await.0, StatusCode::OK);
+    pump().await;
+    let prompts = e.fake.prompts(&container);
+    assert_eq!(prompts.len(), before + 1);
+    assert!(prompts.last().unwrap().contains("keep me"));
+    assert_eq!(req("POST", &format!("/api/v1/messages/{}/send", ids[0]), None).await.0, StatusCode::CONFLICT);
 }
 
 /// The shared state comes with `ready`, then only what changed; a refresh is answered by id.

@@ -210,7 +210,7 @@ const menu = computed((): DropdownMenuItem[][] => {
         class="hidden sm:inline-flex"
         @click="restore()"
       />
-      <UTooltip v-if="stoppable" text="Stop: abort the turn and cancel what is queued">
+      <UTooltip v-if="stoppable" text="Stop the running turn (your queued messages are kept)">
         <UButton icon="i-lucide-octagon-x" color="error" variant="soft" size="sm" aria-label="Stop" @click="stopChat(name)">
           <span class="hidden sm:inline">Stop</span>
         </UButton>
