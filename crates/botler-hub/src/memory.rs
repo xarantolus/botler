@@ -508,13 +508,30 @@ pub async fn index_section(hub: &Hub, def: &AgentDef) -> Result<String, MemoryEr
 struct Scope {
     read: Option<Vec<String>>,
     write: Option<Vec<String>>,
+    /// An agent's mounts, `(name, namespace)`: it sees its memory at `/memory/<name>/...`.
+    mounts: Vec<(&'static str, String)>,
+}
+
+impl Scope {
+    /// `path` as a namespace path. An agent reads its memory at `/memory/self/...` and often
+    /// writes it under that name too (`self/notes.md`, `/memory/self/notes.md`): those mean
+    /// `agents/<definition>/notes.md`.
+    fn resolve(&self, path: &str) -> String {
+        let rel = path.strip_prefix("/memory/").unwrap_or(path);
+        let (first, rest) = rel.split_once('/').unwrap_or((rel, ""));
+        match self.mounts.iter().find(|(name, _)| *name == first) {
+            Some((_, ns)) if rest.is_empty() => ns.clone(),
+            Some((_, ns)) => format!("{ns}/{rest}"),
+            None => path.to_string(),
+        }
+    }
 }
 
 async fn scope(hub: &Hub, caller: &Caller) -> Result<Scope, OpError> {
     match &caller.principal {
-        Principal::User => Ok(Scope { read: None, write: None }),
+        Principal::User => Ok(Scope { read: None, write: None, mounts: vec![] }),
         // Jobs read memory but do not write it.
-        Principal::Run { .. } => Ok(Scope { read: None, write: Some(vec![]) }),
+        Principal::Run { .. } => Ok(Scope { read: None, write: Some(vec![]), mounts: vec![] }),
         Principal::Agent { instance, .. } => {
             let inst = hub
                 .store
@@ -527,8 +544,9 @@ async fn scope(hub: &Hub, caller: &Caller) -> Result<Scope, OpError> {
                 .agents
                 .get(&inst.definition)
                 .ok_or_else(|| HubError::Undefined { kind: "agent", name: inst.definition.clone() })?;
-            let ns: Vec<String> = namespaces(def).into_iter().map(|(_, n)| n).collect();
-            Ok(Scope { read: Some(ns.clone()), write: Some(ns) })
+            let mounts = namespaces(def);
+            let ns: Vec<String> = mounts.iter().map(|(_, n)| n.clone()).collect();
+            Ok(Scope { read: Some(ns.clone()), write: Some(ns), mounts })
         }
     }
 }
@@ -568,14 +586,15 @@ async fn scoped(hub: &Hub, caller: &Caller) -> Result<(Scope, String), OpError> 
 
 impl Op for MemoryWrite {
     const NAME: &'static str = "memory_write";
-    const DESCRIPTION: &'static str = "Write a memory file (Markdown) in one of your namespaces: `agents/<definition>/...` (mounted at /memory/self), `projects/<home>/...` (/memory/project) or `user/...` (/memory/user). Pass the sha256 of the version you read as `expected_sha256` (`sha256sum`), or omit it to create a new file. If someone changed it meanwhile you get a conflict with the current content: merge and write again.";
+    const DESCRIPTION: &'static str = "Write a memory file (Markdown) in one of your namespaces: `agents/<definition>/...` (mounted at /memory/self; `self/...` works too), `projects/<home>/...` (/memory/project, `project/...`) or `user/...` (/memory/user). Pass the sha256 of the version you read as `expected_sha256` (`sha256sum`), or omit it to create a new file. If someone changed it meanwhile you get a conflict with the current content: merge and write again.";
     const WHO: Who = Who::UserAndAgents;
     type Output = MemoryWritten;
 
     async fn call(self, hub: &Arc<Hub>, caller: &Caller) -> Result<MemoryWritten, OpError> {
         let (scope, who) = scoped(hub, caller).await?;
-        permit(&scope.write, "write", &self.path)?;
-        let written = hub.memory.write(&who, &self.path, &self.content, self.expected_sha256.as_deref()).await?;
+        let path = scope.resolve(&self.path);
+        permit(&scope.write, "write", &path)?;
+        let written = hub.memory.write(&who, &path, &self.content, self.expected_sha256.as_deref()).await?;
         remembered(hub, caller).await;
         Ok(checked(hub, written).await?)
     }
@@ -590,8 +609,9 @@ impl Op for MemoryAppend {
 
     async fn call(self, hub: &Arc<Hub>, caller: &Caller) -> Result<MemoryWritten, OpError> {
         let (scope, who) = scoped(hub, caller).await?;
-        permit(&scope.write, "write", &self.path)?;
-        let written = hub.memory.append(&who, &self.path, &self.text).await?;
+        let path = scope.resolve(&self.path);
+        permit(&scope.write, "write", &path)?;
+        let written = hub.memory.append(&who, &path, &self.text).await?;
         remembered(hub, caller).await;
         Ok(checked(hub, written).await?)
     }
@@ -611,10 +631,11 @@ impl Op for MemoryDelete {
 
     async fn call(self, hub: &Arc<Hub>, caller: &Caller) -> Result<MemoryDeleted, OpError> {
         let (scope, who) = scoped(hub, caller).await?;
-        permit(&scope.write, "delete", &self.path)?;
-        hub.memory.delete(&who, &self.path, &self.expected_sha256).await?;
+        let path = scope.resolve(&self.path);
+        permit(&scope.write, "delete", &path)?;
+        hub.memory.delete(&who, &path, &self.expected_sha256).await?;
         remembered(hub, caller).await;
-        Ok(MemoryDeleted { deleted: self.path })
+        Ok(MemoryDeleted { deleted: path })
     }
 }
 

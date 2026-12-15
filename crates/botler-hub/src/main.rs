@@ -150,6 +150,8 @@ async fn main() -> anyhow::Result<()> {
         )
         // Logs go to stderr: stdout is for command output (`botler token > file`).
         .with_writer(std::io::stderr)
+        // Colours only on a terminal: in the journal (the systemd service) they are escape codes.
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .init();
     let args = Args::parse();
     let host = host::HostConfig::load(&args.config)?;

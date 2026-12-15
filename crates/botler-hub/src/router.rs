@@ -335,9 +335,11 @@ async fn trip_cycle_breaker(hub: &Hub, ev: &Event, hops: u32) -> Result<()> {
             pair: None,
             recent: Vec::new(),
         };
+        let text = format!("⚠ A conversation was stopped: {}. Resume it in the web app (the breakers in the sidebar).", payload.reason);
         let alarm =
             builtin(BuiltinPayload::BreakerTripped(payload), Source::Hub)?.to(botler_core::FRONT_DOOR).urgent(true);
         hub.emit(alarm).await?;
+        crate::channels::tell_user(hub, &text).await?;
     }
     Ok(())
 }

@@ -105,10 +105,16 @@ async fn trip(
         pair: Some([a.into(), b.into()]),
         recent,
     };
+    let text = format!(
+        "⚠ Messages between `{a}` and `{b}` are held: {}. Resume them in the web app (the breakers in the sidebar).",
+        payload.reason
+    );
     let alarm = crate::hub::builtin(BuiltinPayload::BreakerTripped(payload), Source::Hub)?
         .to(botler_core::FRONT_DOOR)
         .urgent(true);
     hub.emit(alarm).await?;
+    // Botler may be one of the two, its messages held: the user hears it from the hub as well.
+    crate::channels::tell_user(hub, &text).await?;
     Ok(())
 }
 

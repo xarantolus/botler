@@ -147,6 +147,29 @@ async fn agents_write_only_their_namespaces_and_the_user_writes_all() {
 }
 
 #[tokio::test]
+async fn agents_may_write_through_the_names_of_their_mounts() {
+    let e = env().await;
+    e.commit(&[("agents/station/agent.toml", "workspace = \"none\"\nhome = \"groundstation\"\n")]).await;
+    let station = agent(&e, "station").await;
+    let write = |path: &str| json!({"path": path, "content": "x\n"});
+    for (given, stored) in [
+        ("self/notes.md", "agents/station/notes.md"),
+        ("/memory/self/a/b.md", "agents/station/a/b.md"),
+        ("project/INDEX.md", "projects/groundstation/INDEX.md"),
+        ("/memory/user/prefs.md", "user/prefs.md"),
+    ] {
+        let out = ops::call(&e.hub, &station, "memory_write", write(given)).await.unwrap_or_else(|e| panic!("{given}: {e}"));
+        assert_eq!(out["path"], stored, "{given}");
+    }
+    let out =
+        ops::call(&e.hub, &station, "memory_append", json!({"path": "self/log.md", "text": "- one"})).await.unwrap();
+    assert_eq!(out["path"], "agents/station/log.md");
+    // A dev agent has no project: `project/` is no namespace of its.
+    let dev = agent(&e, "dev").await;
+    assert!(ops::call(&e.hub, &dev, "memory_write", write("project/x.md")).await.is_err());
+}
+
+#[tokio::test]
 async fn invalid_paths_and_sizes_are_refused() {
     let e = env().await;
     for bad in ["user/../agents/x/a.md", "/etc/passwd.md", "user/a.txt", "agents/dev/.git/HEAD.md", "elsewhere/a.md"] {

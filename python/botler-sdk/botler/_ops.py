@@ -433,7 +433,7 @@ def search(*, query: str, sources: list[Any] | None = None, scope: Any = None, l
 
 
 def memory_write(*, path: str, content: str, expected_sha256: str | None = None) -> dict[str, Any]:
-    """Write a memory file (Markdown) in one of your namespaces: `agents/<definition>/...` (mounted at /memory/self), `projects/<home>/...` (/memory/project) or `user/...` (/memory/user). Pass the sha256 of the version you read as `expected_sha256` (`sha256sum`), or omit it to create a new file. If someone changed it meanwhile you get a conflict with the current content: merge and write again.
+    """Write a memory file (Markdown) in one of your namespaces: `agents/<definition>/...` (mounted at /memory/self; `self/...` works too), `projects/<home>/...` (/memory/project, `project/...`) or `user/...` (/memory/user). Pass the sha256 of the version you read as `expected_sha256` (`sha256sum`), or omit it to create a new file. If someone changed it meanwhile you get a conflict with the current content: merge and write again.
 
     Args:
         path: e.g. `agents/dev/github.md`, `projects/groundstation/INDEX.md`, `user/preferences.md`.

@@ -557,7 +557,9 @@ async fn wake_locked(hub: &Arc<Hub>, instance: &Instance) -> Result<Arc<LiveAgen
     if let Err(e) = hub.rate_limit(&format!("agent:{}", instance.name), "wake", limit).await {
         let reason = format!("woken too often ({e})");
         if hub.store.trip_breaker(&format!("instance:{}", instance.name), "wake", &reason).await? {
-            alarm(hub, &format!("Agent `{}` was {reason} and is paused until you clear it.", instance.name)).await?;
+            let text = format!("Agent `{}` was {reason} and is paused until you clear it.", instance.name);
+            alarm(hub, &text).await?;
+            crate::channels::tell_user(hub, &format!("⚠ {text}")).await?;
         }
         return Err(e);
     }
@@ -581,6 +583,7 @@ async fn wake_locked(hub: &Arc<Hub>, instance: &Instance) -> Result<Arc<LiveAgen
     let changes = remember_env(hub, &instance.name, &agent_env).await?;
     let env = agent_env.env.clone();
     let spec = container_spec(hub, instance, def, &env, &applied, image, branch.as_deref(), &wake).await?;
+    free_name(hub, &spec.name).await?;
     tracing::info!(instance = %instance.name, %wake, "waking agent");
     hub.agents.begin_wake(&instance.name, &wake).await;
     let attached = match hub.containers.run_attached(&spec).await {
@@ -1358,58 +1361,87 @@ async fn waiting_on_user(hub: &Hub, instance: &str) -> Result<bool> {
 /// always-on agents get it too when idle, and stay up.
 pub async fn reap_idle(hub: &Hub, now: DateTime<Utc>) -> Result<()> {
     let applied = hub.applied().await;
+    // One agent's failure does not keep the others running.
     for agent in hub.agents.all().await {
-        // A checkpoint ends by putting the agent to sleep; one that takes too long is cut short.
-        let checkpoint = agent.since().sent_at();
-        if let Some(at) = checkpoint {
-            if crate::checkpoint::overdue(at, now) {
-                tracing::warn!(instance = %agent.instance, "memory checkpoint timed out; stopping");
-                agent.stop().await;
-            }
-            continue;
-        }
-        if agent.busy() {
-            continue;
-        }
-        let instance = hub.store.instance(&agent.instance).await?;
-        let def = applied.defs.agents.get(&instance.definition);
-        let always_on = def.is_some_and(|d| d.spec.always_on);
-        let idle = def.and_then(|d| d.spec.idle_timeout).unwrap_or(applied.defs.instance.defaults.idle_timeout);
-        if !hub.store.pending_deliveries(&agent.instance).await?.is_empty() {
-            continue;
-        }
-        let idle_for = now - agent.last_active();
-        if let Some(after) = applied.defs.instance.defaults.compact_when_idle
-            && idle_for >= after.as_chrono()
-            && def.is_some_and(|d| d.spec.hands_over())
-            && instance.archive_requested_at.is_none()
-        {
-            compact_warm(&agent, hub).await?;
-        }
-        // Stopping it would cut a compaction short.
-        if agent.pi.is_compacting().await? {
-            continue;
-        }
-        let waiting = !always_on
-            && idle_for > Duration::seconds(WAITING_GRACE_SECS)
-            && waiting_on_user(hub, &agent.instance).await?;
-        if idle_for <= idle.as_chrono() && !waiting {
-            continue;
-        }
-        if let Some(def) = def
-            && crate::checkpoint::due(hub, &agent, def).await?
-        {
-            crate::checkpoint::send(hub, &agent, now).await?;
-        } else if always_on {
-            continue;
-        } else if waiting {
-            tracing::info!(instance = %agent.instance, "waiting on the user; sleeping until the answer arrives");
-            agent.stop().await;
-        } else {
-            tracing::info!(instance = %agent.instance, "idle; stopping");
-            agent.stop().await;
+        if let Err(e) = reap_one(hub, &applied, &agent, now).await {
+            tracing::warn!(instance = %agent.instance, error = %e, "idle check failed");
         }
     }
+    Ok(())
+}
+
+async fn reap_one(hub: &Hub, applied: &crate::hub::Applied, agent: &Arc<LiveAgent>, now: DateTime<Utc>) -> Result<()> {
+    // A checkpoint ends by putting the agent to sleep; one that takes too long is cut short.
+    let checkpoint = agent.since().sent_at();
+    if let Some(at) = checkpoint {
+        if crate::checkpoint::overdue(at, now) {
+            tracing::warn!(instance = %agent.instance, "memory checkpoint timed out; stopping");
+            agent.stop().await;
+        }
+        return Ok(());
+    }
+    if agent.busy() {
+        return Ok(());
+    }
+    let instance = hub.store.instance(&agent.instance).await?;
+    let def = applied.defs.agents.get(&instance.definition);
+    let always_on = def.is_some_and(|d| d.spec.always_on);
+    let idle = def.and_then(|d| d.spec.idle_timeout).unwrap_or(applied.defs.instance.defaults.idle_timeout);
+    if !hub.store.pending_deliveries(&agent.instance).await?.is_empty() {
+        return Ok(());
+    }
+    let idle_for = now - agent.last_active();
+    if let Some(after) = applied.defs.instance.defaults.compact_when_idle
+        && idle_for >= after.as_chrono()
+        && def.is_some_and(|d| d.spec.hands_over())
+        && instance.archive_requested_at.is_none()
+    {
+        compact_warm(agent, hub).await?;
+    }
+    // Stopping it would cut a compaction short.
+    match agent.pi.is_compacting().await {
+        Ok(false) => {}
+        Ok(true) => return Ok(()),
+        // Its pi is gone: it was just stopped (restarted for a service, say) and is on its way out.
+        Err(PiError::Closed) => return Ok(()),
+        Err(e) => return Err(e.into()),
+    }
+    let waiting = !always_on
+        && idle_for > Duration::seconds(WAITING_GRACE_SECS)
+        && waiting_on_user(hub, &agent.instance).await?;
+    if idle_for <= idle.as_chrono() && !waiting {
+        return Ok(());
+    }
+    if let Some(def) = def
+        && crate::checkpoint::due(hub, agent, def).await?
+    {
+        crate::checkpoint::send(hub, agent, now).await?;
+    } else if always_on {
+        return Ok(());
+    } else if waiting {
+        tracing::info!(instance = %agent.instance, "waiting on the user; sleeping until the answer arrives");
+        agent.stop().await;
+    } else {
+        tracing::info!(instance = %agent.instance, "idle; stopping");
+        agent.stop().await;
+    }
+    Ok(())
+}
+
+/// Free the container name for a new wake: a restarted agent's container may still be there.
+/// `stop` only ends its process and Podman removes the container (`--rm`) a moment later; started
+/// before that, the new one failed with "the container name is already in use", which counted as
+/// a crash. An exited one is removed now, a running one (on its way out) is given 5 seconds.
+async fn free_name(hub: &Hub, name: &str) -> Result<()> {
+    for _ in 0..20 {
+        match hub.containers.inspect(name).await? {
+            None => return Ok(()),
+            Some(c) if !c.running => break,
+            Some(_) => tokio::time::sleep(std::time::Duration::from_millis(250)).await,
+        }
+    }
+    tracing::info!(container = %name, "removing the previous container of this chat");
+    hub.containers.remove(name).await?;
     Ok(())
 }
 

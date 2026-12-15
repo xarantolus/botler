@@ -181,6 +181,7 @@ pub trait Containers: Send + Sync {
     /// Tags (`repository:tag`) of images carrying all `labels`.
     async fn images(&self, labels: &BTreeMap<String, String>) -> Result<Vec<String>>;
     /// Remove one tag; the image goes when its last tag does.
+    /// Remove an image; build containers a cut-off build left on it go with it.
     async fn remove_image(&self, tag: &str) -> Result<()>;
     /// Point tag `target` at the image `source` names (moving it if it exists).
     async fn tag(&self, source: &str, target: &str) -> Result<()>;
@@ -494,6 +495,29 @@ impl Containers for Cli {
     }
 
     async fn remove_image(&self, tag: &str) -> Result<()> {
+        let err = match run(&self.info.binary, &["rmi", tag]).await {
+            Err(e @ ContainerError::Command { .. }) if e.to_string().contains("in use by a container") => e,
+            r => return r.map(|_| ()),
+        };
+        // A build that was cut off (the hub stopped mid-build) leaves its build container behind
+        // (Podman lists it as external, in state `Storage`), and it holds the image for good.
+        // Only those on exactly this image go; `--filter ancestor` does not apply to external
+        // containers, so the match is made here.
+        let listed = run(&self.info.binary, &["ps", "--all", "--external", "--format", "{{.ID}} {{.Image}} {{.Status}}"])
+            .await?;
+        let leftovers: Vec<&str> = listed
+            .lines()
+            .filter_map(|l| match l.split_whitespace().collect::<Vec<_>>()[..] {
+                [id, image, "Storage"] if image == tag => Some(id),
+                _ => None,
+            })
+            .collect();
+        if leftovers.is_empty() {
+            return Err(err);
+        }
+        for id in leftovers {
+            run(&self.info.binary, &["rm", "--force", id]).await?;
+        }
         run(&self.info.binary, &["rmi", tag]).await.map(|_| ())
     }
 
@@ -514,7 +538,9 @@ impl Containers for Cli {
     }
 
     async fn run_attached(&self, spec: &ContainerSpec) -> Result<Attached> {
-        let mut args = vec!["run".to_string(), "--interactive".into()];
+        // The caller reads its output itself. Logged as well, an agent's pi stream (every message
+        // and tool result of the chat) went to the system journal, some 200k lines a day.
+        let mut args = vec!["run".to_string(), "--interactive".into(), "--log-driver".into(), "none".into()];
         args.extend(Self::run_args(spec));
         let mut child = self
             .cmd()
