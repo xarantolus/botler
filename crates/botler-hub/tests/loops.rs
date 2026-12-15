@@ -130,7 +130,10 @@ async fn a_user_message_resets_the_pair_count() {
         let (from, to) = if i % 2 == 0 { (&ca, &b) } else { (&cb, &a) };
         send(&e, from, to, &format!("round {i}: more details on the design")).await;
     }
+    // Timestamps are in milliseconds: the user's message falls strictly between the rounds.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     user_says(&e, &b, "carry on, you two").await;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     for i in 8..16 {
         let (from, to) = if i % 2 == 0 { (&ca, &b) } else { (&cb, &a) };
         send(&e, from, to, &format!("round {i}: more details on the design")).await;

@@ -291,7 +291,7 @@ async fn patch(hub: &Hub, sent: &mut Sent, parts: Parts, all: bool) -> Result<St
     }
     if parts.instances {
         let mut now = std::collections::HashMap::new();
-        for inst in hub.store.all_instances(200).await? {
+        for inst in hub.store.listed_instances(crate::LISTED_ARCHIVED).await? {
             let v = serde_json::to_value(&inst).map_err(|e| {
                 crate::api::ApiError(axum::http::StatusCode::INTERNAL_SERVER_ERROR, format!("encoding a chat: {e}"))
             })?;

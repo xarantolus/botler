@@ -498,6 +498,8 @@ async fn an_incident_that_went_away_by_itself_is_resolved() {
     let (svc, _) = store.record_failure("web", "exit", None).await.unwrap();
     let (job, _) = store.record_failure("nightly", "exit", None).await.unwrap();
     let (looping, _) = store.record_failure("other", "crashloop", None).await.unwrap();
+    // Timestamps are in milliseconds: the runs start strictly after the failures.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     let new = |runnable: &str, kind| botler_store::NewRun {
         runnable: runnable.into(),
         kind,

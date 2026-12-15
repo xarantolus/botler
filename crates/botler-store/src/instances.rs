@@ -233,6 +233,20 @@ impl Store {
         rows.iter().map(row).collect()
     }
 
+    /// The chats the web app lists: every one that is not archived (the front door and pinned
+    /// chats among them, however old), and the `archived` most recently created archived ones.
+    pub async fn listed_instances(&self, archived: u32) -> Result<Vec<Instance>> {
+        let rows = sqlx::query(
+            "SELECT * FROM instances WHERE state != 'archived' OR name IN \
+             (SELECT name FROM instances WHERE state = 'archived' ORDER BY created_at DESC LIMIT ?) \
+             ORDER BY created_at DESC",
+        )
+        .bind(archived)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(row).collect()
+    }
+
     pub async fn set_instance_state(&self, name: &str, state: InstanceState, container_id: Option<&str>) -> Result<()> {
         sqlx::query("UPDATE instances SET state = ?, container_id = ?, last_active = ? WHERE name = ?")
             .bind(state.as_str())

@@ -472,6 +472,37 @@ async fn the_user_allows_a_chat_over_its_budget_more_for_today() {
 }
 
 #[tokio::test]
+async fn a_budget_breaker_ends_with_its_day() {
+    let e = setup().await;
+    let (yesterday, today) = (
+        router::new_instance(&e.hub, "chat", None, None).await.unwrap(),
+        router::new_instance(&e.hub, "chat", None, None).await.unwrap(),
+    );
+    // The template's default budget is $1 a day.
+    e.hub.store.record_usage(&yesterday, Utc::now() - chrono::Duration::hours(30), "m", 0, 1.5).await.unwrap();
+    e.hub.store.record_usage(&today, Utc::now(), "m", 0, 1.5).await.unwrap();
+    for chat in [&yesterday, &today] {
+        e.hub.store.trip_breaker(&format!("instance:{chat}"), "budget", "spent $1.50 today (budget $1.00)").await.unwrap();
+    }
+    botler_hub::agents::renew_budgets(&e.hub).await.unwrap();
+    assert!(e.hub.store.breaker(&format!("instance:{yesterday}")).await.unwrap().is_none(), "a new day");
+    assert!(e.hub.store.breaker(&format!("instance:{today}")).await.unwrap().is_some(), "still over today");
+}
+
+#[tokio::test]
+async fn the_chat_list_keeps_old_chats_that_are_not_archived() {
+    let e = setup().await;
+    let old = router::new_instance(&e.hub, "chat", None, None).await.unwrap();
+    for _ in 0..3 {
+        let c = router::new_instance(&e.hub, "chat", None, None).await.unwrap();
+        e.hub.store.set_instance_state(&c, botler_store::InstanceState::Archived, None).await.unwrap();
+    }
+    let listed: Vec<String> = e.hub.store.listed_instances(2).await.unwrap().into_iter().map(|i| i.name).collect();
+    assert!(listed.contains(&old), "{listed:?}");
+    assert_eq!(listed.len(), e.hub.store.listed_instances(0).await.unwrap().len() + 2, "and the newest two archived");
+}
+
+#[tokio::test]
 async fn a_turn_the_user_started_in_a_child_tells_the_parent_quietly() {
     let e = setup().await;
     let parent = router::new_instance(&e.hub, "chat", None, None).await.unwrap();

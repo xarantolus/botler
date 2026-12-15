@@ -6,6 +6,7 @@ import type { DropdownMenuItem, NavigationMenuItem } from "@nuxt/ui";
 import { archiveNow, pinChat, renameChat } from "../../chatActions";
 import { computed } from "vue";
 import type { Instance } from "../../generated";
+import { pausing } from "../../lib/breakers";
 import { chatOrder } from "../../lib/chatOrder";
 import { chatTitle } from "../../lib/events";
 import { phaseBadge, type Badge } from "../../lib/phase";
@@ -30,6 +31,7 @@ function badge(i: Instance): Badge {
     status: state.liveStatus[i.name] ?? null,
     waitingOnUser: waitingByInstance.value[i.name],
     archiveRequested: i.archive_requested_at !== null,
+    stoppedBy: pausing(i.name, state.status?.breakers ?? [])[0]?.reason,
   });
 }
 

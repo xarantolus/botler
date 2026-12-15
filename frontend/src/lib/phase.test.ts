@@ -6,6 +6,11 @@ describe("phaseBadge", () => {
     expect(phaseBadge({ state: "archived", status: { status: "running" } }).label).toBe("archived");
   });
 
+  it("shows a chat a breaker stopped, with the breaker's reason", () => {
+    const b = phaseBadge({ state: "dormant", status: null, stoppedBy: "spent $2.51 today (budget $2.50)" });
+    expect(b).toEqual({ label: "stopped", type: "error", busy: false, detail: "spent $2.51 today (budget $2.50)" });
+  });
+
   it("shows waking with its step and a spinner", () => {
     const b = phaseBadge({ state: "starting", status: { status: "waking", step: "building_image" } });
     expect(b).toEqual({ label: "starting", type: "info", busy: true, detail: "Building image" });

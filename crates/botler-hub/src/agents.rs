@@ -1221,14 +1221,33 @@ async fn meter(hub: &Hub, agent: &LiveAgent, u: &botler_runtime::Usage) -> Resul
         if let Err(e) = agent.abort().await {
             tracing::warn!(instance = %agent.instance, error = %e, "abort after budget failed");
         }
-        alarm(
-            hub,
-            &format!(
-                "Agent `{}` {reason} and was stopped. Allow it more for today, or raise its budget.",
-                agent.instance
-            ),
-        )
-        .await?;
+        let text = format!(
+            "Agent `{}` {reason} and was stopped. Allow it more for today, or raise its budget; it runs \
+             again tomorrow otherwise.",
+            agent.instance
+        );
+        alarm(hub, &text).await?;
+        // Botler may be the one stopped, or busy: the user hears it from the hub as well.
+        crate::channels::tell_user(hub, &format!("⚠ {text}")).await?;
+    }
+    Ok(())
+}
+
+/// Clear the budget breakers of chats within their budget again: the next day, or a budget raised
+/// in `botler.toml`. A daily budget stops a chat for the rest of its day, not until someone notices.
+pub async fn renew_budgets(hub: &Hub) -> Result<()> {
+    for b in hub.store.breakers().await?.into_iter().filter(|b| b.kind == "budget") {
+        let Some(instance) = b.subject.strip_prefix("instance:") else { continue };
+        if hub.store.find_instance(instance).await?.is_none() {
+            continue;
+        }
+        let (budget, today, _) = budget_today(hub, instance).await?;
+        let under = budget.usd_per_day.is_none_or(|usd| today.cost_usd <= usd)
+            && budget.tokens_per_day.is_none_or(|t| today.tokens <= i64::try_from(t).unwrap_or(i64::MAX));
+        if under && hub.store.clear_breaker(&b.subject).await? {
+            tracing::info!(%instance, "within its budget again; budget breaker cleared");
+            hub.dispatch_notify.notify_one();
+        }
     }
     Ok(())
 }
@@ -1602,6 +1621,9 @@ pub async fn run(hub: Arc<Hub>) {
     loop {
         if let Err(e) = reconnect_services(&hub).await {
             tracing::error!(error = %e, "service reconnect check failed");
+        }
+        if let Err(e) = renew_budgets(&hub).await {
+            tracing::error!(error = %e, "budget renewal failed");
         }
         if let Err(e) = keep_always_on(&hub).await {
             tracing::error!(error = %e, "always-on check failed");

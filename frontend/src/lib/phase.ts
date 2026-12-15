@@ -46,10 +46,13 @@ export interface ChatSituation {
   /** Open dialogs this chat asked. */
   waitingOnUser?: number;
   archiveRequested?: boolean;
+  /** Why a breaker stopped this chat (budget, wake churn, ...), if one did. */
+  stoppedBy?: string;
 }
 
 export function phaseBadge(s: ChatSituation): Badge {
   if (s.state === "archived") return { label: "archived", type: "default", busy: false };
+  if (s.stoppedBy) return { label: "stopped", type: "error", busy: false, detail: s.stoppedBy };
   const st = s.status;
   if (st?.status === "failed") return { label: "crashed", type: "error", busy: false, detail: st.error };
   if (st?.status === "paused") return { label: "paused", type: "error", busy: false, detail: st.reason };

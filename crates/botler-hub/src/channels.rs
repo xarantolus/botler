@@ -206,6 +206,15 @@ pub async fn dialog_opened(hub: &Hub, d: &Dialog) -> Result<()> {
     Ok(())
 }
 
+/// Tell the user `text` on every channel paired with the front door, without going through an
+/// agent: for what must reach them even while Botler itself is stopped (a breaker tripping).
+pub async fn tell_user(hub: &Hub, text: &str) -> Result<()> {
+    for b in hub.store.channel_bindings().await?.iter().filter(|b| b.target == botler_core::FRONT_DOOR) {
+        hub.store.queue_outbox(&b.channel, &b.sender, text, &[], None).await?;
+    }
+    Ok(())
+}
+
 /// What `channel` has to send.
 pub async fn pending(hub: &Hub, channel: &str, limit: i64) -> Result<Vec<OutboxItem>> {
     Ok(hub.store.pending_outbox(channel, limit).await?)

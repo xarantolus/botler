@@ -1,5 +1,8 @@
 //! The botler hub.
 
+/// How many archived chats the web app lists, newest first (every other chat is listed).
+pub const LISTED_ARCHIVED: u32 = 200;
+
 pub mod actions;
 pub mod activity;
 pub mod agent_env;

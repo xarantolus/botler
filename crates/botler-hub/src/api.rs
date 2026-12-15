@@ -910,7 +910,7 @@ async fn restore_chat(
 
 async fn instances(State(hub): State<AppState>, Extension(p): Extension<Principal>) -> ApiResult<Json<Vec<Instance>>> {
     user_only(&p)?;
-    Ok(Json(hub.store.all_instances(200).await?))
+    Ok(Json(hub.store.listed_instances(crate::LISTED_ARCHIVED).await?))
 }
 
 #[derive(Deserialize, ts_rs::TS)]
