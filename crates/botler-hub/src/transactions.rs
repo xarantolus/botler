@@ -9,6 +9,7 @@
 //! in flight is rebased onto it right away ([`main_moved`]): one that conflicts fails at once,
 //! so its agent can resolve it instead of anyone approving a dead change.
 
+use botler_core::text::ellipsize;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -338,12 +339,7 @@ async fn start_review(
     let policy =
         hub.repo.read_file(base, "policies/reviewer.md").await?.unwrap_or_else(|| "(no policy file on main)".into());
     let mut diff = hub.repo.diff(base, head).await?;
-    if diff.len() > DIFF_LIMIT {
-        let mut end = DIFF_LIMIT;
-        while !diff.is_char_boundary(end) {
-            end -= 1;
-        }
-        diff.truncate(end);
+    if botler_core::text::truncate_bytes(&mut diff, DIFF_LIMIT) {
         diff.push_str("\n… (diff truncated)");
     }
     let task = format!(
@@ -761,21 +757,21 @@ impl<'a> Progress<'a> {
             return Ok(());
         }
         if line.starts_with("STEP ") {
-            self.step = Some(clip(line, 100));
+            self.step = Some(ellipsize(line, 100));
         }
         if let (Some(name), Some((total, started))) = (line.strip_prefix("== "), self.checks.as_mut()) {
             *started += 1;
-            self.step = Some(format!("check {started} of {total}: {}", clip(name, 80)));
+            self.step = Some(format!("check {started} of {total}: {}", ellipsize(name, 80)));
         }
         if self.tail.len() == PROGRESS_LINES {
             self.tail.pop_front();
         }
-        self.tail.push_back(clip(line, 300));
+        self.tail.push_back(ellipsize(line, 300));
         if self.shown.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
             self.shown = Some(std::time::Instant::now());
             let detail = match (&self.step, self.tail.back()) {
                 (Some(step), _) => format!("{} ({step})", self.what),
-                (None, Some(last)) => format!("{}, last line: {}", self.what, clip(last, 100)),
+                (None, Some(last)) => format!("{}, last line: {}", self.what, ellipsize(last, 100)),
                 (None, None) => self.what.clone(),
             };
             let log = self.tail.iter().map(String::as_str).collect::<Vec<_>>().join("\n");
@@ -783,13 +779,6 @@ impl<'a> Progress<'a> {
             broadcast(self.hub, self.id).await?;
         }
         Ok(())
-    }
-}
-
-fn clip(s: &str, max: usize) -> String {
-    match s.char_indices().nth(max) {
-        Some((i, _)) => format!("{}…", &s[..i]),
-        None => s.to_string(),
     }
 }
 

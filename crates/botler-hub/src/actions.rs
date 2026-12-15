@@ -52,7 +52,7 @@ pub async fn invoke(hub: &Hub, instance: &str, name: &str, args: Value) -> std::
             problems.join("\n")
         )));
     }
-    let pretty = serde_json::to_string_pretty(&args).map_err(|e| HubError::Io(std::io::Error::other(e)))?;
+    let pretty = serde_json::to_string_pretty(&args).map_err(HubError::from)?;
     let version = code_version(hub, name, &applied.commit).await?;
     let changed = last_change(hub, name, &applied.commit).await?;
     let p = hub

@@ -85,7 +85,24 @@ async fn a_paired_sender_talks_as_the_user_and_hears_back() {
     e.route().await;
     let d = e.hub.store.deliveries_for_event(&ev.id.to_string()).await.unwrap();
     e.hub.store.mark_delivered(&d[0].id).await.unwrap();
-    channels::turn_ended(&e.hub, &chat, "Two meetings.").await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    e.hub.store.begin_turn(&chat).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+
+    // Another agent's message steered into that turn does not take the reply away from the channel.
+    let other = router::new_instance(&e.hub, "chat", None, None).await.unwrap();
+    let from_other = Caller {
+        principal: Principal::Agent { instance: other.clone(), wake: "w".into() },
+        capabilities: vec![],
+        runnable: None,
+    };
+    let sent = ops::call(&e.hub, &from_other, "send_message", json!({"to": chat, "text": "fyi"})).await.unwrap();
+    e.route().await;
+    let d = e.hub.store.deliveries_for_event(sent["event_id"].as_str().unwrap()).await.unwrap();
+    e.hub.store.mark_delivered(&d[0].id).await.unwrap();
+    assert_eq!(channels::replying_to(&e.hub, &chat, None).await.unwrap(), None, "the agent's turn alone");
+    let to = channels::current(&e.hub, &chat).await.unwrap().expect("the user's channel");
+    channels::turn_ended(&e.hub, &to, "Two meetings.").await.unwrap();
     assert_eq!(outbox(&e, &me).await[0]["text"], "Two meetings.");
 
     // A question goes out too and a reply with one of its choices answers it.

@@ -482,7 +482,11 @@ async fn a_budget_breaker_ends_with_its_day() {
     e.hub.store.record_usage(&yesterday, Utc::now() - chrono::Duration::hours(30), "m", 0, 1.5).await.unwrap();
     e.hub.store.record_usage(&today, Utc::now(), "m", 0, 1.5).await.unwrap();
     for chat in [&yesterday, &today] {
-        e.hub.store.trip_breaker(&format!("instance:{chat}"), "budget", "spent $1.50 today (budget $1.00)").await.unwrap();
+        e.hub
+            .store
+            .trip_breaker(&format!("instance:{chat}"), "budget", "spent $1.50 today (budget $1.00)")
+            .await
+            .unwrap();
     }
     botler_hub::agents::renew_budgets(&e.hub).await.unwrap();
     assert!(e.hub.store.breaker(&format!("instance:{yesterday}")).await.unwrap().is_none(), "a new day");

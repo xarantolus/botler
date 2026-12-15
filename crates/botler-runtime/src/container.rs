@@ -503,8 +503,9 @@ impl Containers for Cli {
         // (Podman lists it as external, in state `Storage`), and it holds the image for good.
         // Only those on exactly this image go; `--filter ancestor` does not apply to external
         // containers, so the match is made here.
-        let listed = run(&self.info.binary, &["ps", "--all", "--external", "--format", "{{.ID}} {{.Image}} {{.Status}}"])
-            .await?;
+        let listed =
+            run(&self.info.binary, &["ps", "--all", "--external", "--format", "{{.ID}} {{.Image}} {{.Status}}"])
+                .await?;
         let leftovers: Vec<&str> = listed
             .lines()
             .filter_map(|l| match l.split_whitespace().collect::<Vec<_>>()[..] {

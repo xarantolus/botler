@@ -25,6 +25,8 @@ pub enum HubError {
     Pi(#[from] botler_runtime::PiError),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
+    #[error("json: {0}")]
+    Json(#[from] serde_json::Error),
     #[error("definitions at {commit} are invalid ({} problems)", diagnostics.len())]
     InvalidDefinitions { commit: String, diagnostics: Vec<Diagnostic> },
     #[error("{kind} {name} is not defined")]
@@ -327,7 +329,7 @@ impl Hub {
 
 /// A built-in event from `source` with its typed payload (the only way the hub builds one).
 pub fn builtin(payload: BuiltinPayload, source: Source) -> Result<Event> {
-    Event::builtin(payload, source, Provenance::Trusted, Utc::now()).map_err(|e| HubError::Io(std::io::Error::other(e)))
+    Event::builtin(payload, source, Provenance::Trusted, Utc::now()).map_err(HubError::from)
 }
 
 /// Load and validate definitions at `commit`.

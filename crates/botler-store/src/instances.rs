@@ -499,6 +499,15 @@ impl Store {
         Ok(())
     }
 
+    /// When `name`'s running turn began (kept across interruptions), if one is running.
+    pub async fn turn_started_at(&self, name: &str) -> Result<Option<DateTime<Utc>>> {
+        let r: Option<Option<String>> = sqlx::query_scalar("SELECT turn_started_at FROM instances WHERE name = ?")
+            .bind(name)
+            .fetch_optional(&self.pool)
+            .await?;
+        r.flatten().map(|t| parse_ts("instances", &t)).transpose()
+    }
+
     /// `name`'s turn is over: it `settled` (which also resets the interruption count), or no turn
     /// is running any more (its container exited, the prompt started none).
     pub async fn end_turn(&self, name: &str, settled: bool) -> Result<()> {

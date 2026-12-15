@@ -124,7 +124,7 @@ pub async fn definitions(hub: &Hub, run_id: &str) -> Result<Definitions> {
 
 /// Record what trial `run_id` would have done with `op`.
 pub async fn record(hub: &Hub, run_id: &str, op: &str, detail: &impl Serialize) -> Result<()> {
-    let detail = serde_json::to_value(detail).map_err(|e| HubError::Io(std::io::Error::other(e)))?;
+    let detail = serde_json::to_value(detail)?;
     let effect = TrialEffect { op: op.into(), detail, at: Utc::now() };
     if !hub.store.record_trial_effect(run_id, &effect).await? {
         return Err(HubError::Forbidden(format!(

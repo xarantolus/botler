@@ -140,15 +140,12 @@ pub struct ToolCall {
 
 const MAX_TEXT: usize = 20_000;
 
-fn clip(s: String) -> String {
-    if s.len() <= MAX_TEXT {
-        return s;
+fn clip(mut s: String) -> String {
+    let len = s.len();
+    if botler_core::text::truncate_bytes(&mut s, MAX_TEXT) {
+        s.push_str(&format!("\n… ({} more bytes)", len - s.len()));
     }
-    let mut end = MAX_TEXT;
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}\n… ({} more bytes)", &s[..end], s.len() - end)
+    s
 }
 
 /// A delivery header the botler pi extension wrote, and the text after it.
@@ -275,7 +272,7 @@ pub async fn retarget_cwd(path: &std::path::Path, cwd: &str) -> Result<bool> {
         return Ok(false);
     }
     header["cwd"] = Value::String(cwd.into());
-    let line = serde_json::to_string(&header).map_err(|e| HubError::Io(std::io::Error::other(e)))?;
+    let line = serde_json::to_string(&header)?;
     let tmp = path.with_extension("jsonl.retarget");
     let mut out = tokio::fs::File::create(&tmp).await?;
     out.write_all(line.as_bytes()).await?;

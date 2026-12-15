@@ -416,8 +416,10 @@ pub fn render(event: &Event, prompt: Option<&str>) -> String {
             if let Some(via) = event.payload.get("via") {
                 let channel = via.get("channel").and_then(|c| c.as_str()).unwrap_or("?");
                 out.push_str(&format!(
-                    "Sent by the user on channel `{channel}` (not the web app): your reply goes back there, so keep \
-                     it short and plain; questions you ask reach them there too.\n"
+                    "Sent by the user on channel `{channel}` (not the web app): your final reply goes back there by \
+                     itself, whole (long replies are split, never cut), so keep it short and plain; questions you ask \
+                     reach them there too. Do not also send your answer with a tool or script (a DM, a post): it would \
+                     reach them twice.\n"
                 ));
             }
             out.push('\n');

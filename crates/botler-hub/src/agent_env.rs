@@ -9,7 +9,7 @@ use botler_store::Instance;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::hub::{Applied, Hub, HubError, Result};
+use crate::hub::{Applied, Hub, Result};
 use crate::images::{self, Recipe};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -41,7 +41,7 @@ pub fn compact_at(instance: &Instance, def: &AgentDef, applied: &Applied) -> u64
 }
 
 fn hash(v: &impl Serialize) -> Result<String> {
-    let json = serde_json::to_vec(v).map_err(|e| HubError::Io(std::io::Error::other(e)))?;
+    let json = serde_json::to_vec(v)?;
     Ok(hex::encode(&Sha256::digest(&json)[..8]))
 }
 

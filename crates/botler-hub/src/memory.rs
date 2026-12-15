@@ -473,9 +473,7 @@ pub async fn index_section(hub: &Hub, def: &AgentDef) -> Result<String, MemoryEr
     for (name, ns) in namespaces(def) {
         let Some(f) = hub.memory.read(&format!("{ns}/INDEX.md")).await? else { continue };
         let mut text = f.content;
-        if text.len() > INDEX_BYTES {
-            let cut = (0..=INDEX_BYTES).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0);
-            text.truncate(cut);
+        if botler_core::text::truncate_bytes(&mut text, INDEX_BYTES) {
             text.push_str("\n[... truncated: keep INDEX.md short]");
         }
         s.push_str(&format!("### /memory/{name}/INDEX.md\n{}\n\n", text.trim_end()));

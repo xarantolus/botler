@@ -350,12 +350,7 @@ async fn compact_warm(agent: &Arc<LiveAgent>, hub: &Hub) -> Result<()> {
 /// once the running tool calls are done, before its next model call (a running tool is never
 /// stopped).
 fn is_queued_message(ev: &Event) -> Result<bool> {
-    if ev.source != Source::User || ev.kind != kinds::MESSAGE {
-        return Ok(false);
-    }
-    let m: MessagePayload =
-        serde_json::from_value(ev.payload.clone()).map_err(|e| HubError::Io(std::io::Error::other(e)))?;
-    Ok(m.mode == Some(SendMode::Queue))
+    Ok(ev.user_message()?.is_some_and(|m| m.mode == Some(SendMode::Queue)))
 }
 
 /// The text pi receives for one delivery. The botler extension recognises the prefix, drops
@@ -406,7 +401,7 @@ pub fn envelope(
         at: botler_core::clock::format_local(now, tz),
         gap: botler_core::clock::gap_note(now, previous),
     };
-    let json = serde_json::to_string(&body).map_err(|e| HubError::Io(std::io::Error::other(e)))?;
+    let json = serde_json::to_string(&body)?;
     Ok((format!("botler:delivery {json}"), full))
 }
 
@@ -1007,7 +1002,7 @@ fn mcp_stdio(env: &Environment) -> BTreeMap<String, pi_config::McpServer> {
 }
 
 fn to_json(v: &impl Serialize) -> Result<String> {
-    serde_json::to_string_pretty(v).map_err(|e| HubError::Io(std::io::Error::other(e)))
+    serde_json::to_string_pretty(v).map_err(HubError::from)
 }
 
 fn has_entries(dir: &Path) -> bool {
@@ -1049,6 +1044,14 @@ async fn pump(hub: Arc<Hub>, agent: Arc<LiveAgent>, mut events: mpsc::Receiver<P
                     // Aborted by the shutdown: cut off, not over. It is resumed at the next boot.
                     continue;
                 }
+                // Read before the turn's end clears it: the reply goes where the turn was asked.
+                let began = match hub.store.turn_started_at(&agent.instance).await {
+                    Ok(b) => b,
+                    Err(e) => {
+                        tracing::error!(instance = %agent.instance, error = %e, "could not read the turn's start");
+                        None
+                    }
+                };
                 if let Err(e) = hub.store.end_turn(&agent.instance, true).await {
                     tracing::error!(instance = %agent.instance, error = %e, "could not record the turn's end");
                 }
@@ -1070,7 +1073,7 @@ async fn pump(hub: Arc<Hub>, agent: Arc<LiveAgent>, mut events: mpsc::Receiver<P
                     Ok(false) if aborted => Ok(()),
                     Ok(false) => match failed {
                         Some((err, called)) => crate::turns::failed(&hub, &agent, &err, called.as_deref()).await,
-                        None => turn_succeeded(&hub, &agent).await,
+                        None => turn_succeeded(&hub, &agent, began).await,
                     },
                     Err(e) => Err(e),
                 };
@@ -1110,10 +1113,10 @@ async fn pump(hub: Arc<Hub>, agent: Arc<LiveAgent>, mut events: mpsc::Receiver<P
     }
 }
 
-async fn turn_succeeded(hub: &Hub, agent: &LiveAgent) -> Result<()> {
+async fn turn_succeeded(hub: &Hub, agent: &LiveAgent, began: Option<DateTime<Utc>>) -> Result<()> {
     crate::turns::succeeded(hub, &agent.instance).await?;
-    if crate::channels::current(hub, &agent.instance).await?.is_some() {
-        crate::channels::turn_ended(hub, &agent.instance, &last_reply(agent).await).await?;
+    if let Some(binding) = crate::channels::replying_to(hub, &agent.instance, began).await? {
+        crate::channels::turn_ended(hub, &binding, &last_reply(agent).await).await?;
     }
     notify_parent(hub, agent).await?;
     crate::handover::check(hub, agent).await
@@ -1406,9 +1409,8 @@ async fn reap_one(hub: &Hub, applied: &crate::hub::Applied, agent: &Arc<LiveAgen
         Err(PiError::Closed) => return Ok(()),
         Err(e) => return Err(e.into()),
     }
-    let waiting = !always_on
-        && idle_for > Duration::seconds(WAITING_GRACE_SECS)
-        && waiting_on_user(hub, &agent.instance).await?;
+    let waiting =
+        !always_on && idle_for > Duration::seconds(WAITING_GRACE_SECS) && waiting_on_user(hub, &agent.instance).await?;
     if idle_for <= idle.as_chrono() && !waiting {
         return Ok(());
     }
@@ -1635,7 +1637,7 @@ pub async fn reconnect_services(hub: &Hub) -> Result<()> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => return Err(e.into()),
         };
-        let listed: Vec<serde_json::Value> = serde_json::from_str(&text).map_err(|e| HubError::Io(e.into()))?;
+        let listed: Vec<serde_json::Value> = serde_json::from_str(&text)?;
         let back = listed.iter().find_map(|s| {
             let (name, run) = ready.iter().find(|(n, _)| s["name"].as_str() == Some(n))?;
             (s["ip"].is_null() || s["run"].as_str() != Some(run)).then_some(name)

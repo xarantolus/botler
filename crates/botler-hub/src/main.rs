@@ -146,7 +146,8 @@ fn default_data_dir() -> PathBuf {
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,botler=info,rmcp=warn".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "info,botler=info,rmcp=warn".into()),
         )
         // Logs go to stderr: stdout is for command output (`botler token > file`).
         .with_writer(std::io::stderr)

@@ -158,7 +158,8 @@ async fn agents_may_write_through_the_names_of_their_mounts() {
         ("project/INDEX.md", "projects/groundstation/INDEX.md"),
         ("/memory/user/prefs.md", "user/prefs.md"),
     ] {
-        let out = ops::call(&e.hub, &station, "memory_write", write(given)).await.unwrap_or_else(|e| panic!("{given}: {e}"));
+        let out =
+            ops::call(&e.hub, &station, "memory_write", write(given)).await.unwrap_or_else(|e| panic!("{given}: {e}"));
         assert_eq!(out["path"], stored, "{given}");
     }
     let out =

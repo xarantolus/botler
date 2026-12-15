@@ -509,12 +509,12 @@ async fn queued(
     let mut out = Vec::new();
     for (d, handed_over) in deliveries {
         let ev = hub.store.event(&d.event_id).await?;
-        if ev.source != Source::User || ev.kind != botler_core::event::kinds::MESSAGE {
-            continue;
-        }
-        let m: MessagePayload = serde_json::from_value(ev.payload.clone()).map_err(|e| {
+        let Some(m) = ev.user_message().map_err(|e| {
             ApiError(StatusCode::INTERNAL_SERVER_ERROR, format!("message {} is unreadable: {e}", ev.id))
-        })?;
+        })?
+        else {
+            continue;
+        };
         out.push(QueuedMessage {
             delivery: d.id,
             text: m.text,

@@ -171,6 +171,23 @@ impl Store {
         r.as_ref().map(row).transpose()
     }
 
+    /// The deliveries of the turn that began at `began`, newest first: the one that started it
+    /// (the last delivered by then) and every one delivered since (steered in).
+    pub async fn delivered_in_turn(&self, instance: &str, began: DateTime<Utc>) -> Result<Vec<Delivery>> {
+        let rows = sqlx::query(
+            "SELECT * FROM deliveries WHERE instance = ? AND status = 'delivered' AND delivered_at >= \
+             COALESCE((SELECT MAX(delivered_at) FROM deliveries WHERE instance = ? AND status = 'delivered' \
+             AND delivered_at <= ?), ?) ORDER BY delivered_at DESC, id DESC",
+        )
+        .bind(instance)
+        .bind(instance)
+        .bind(ts(began))
+        .bind(ts(began))
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(row).collect()
+    }
+
     pub async fn mark_delivery_attempt(&self, id: &str) -> Result<()> {
         sqlx::query("UPDATE deliveries SET attempts = attempts + 1 WHERE id = ?").bind(id).execute(&self.pool).await?;
         Ok(())

@@ -155,27 +155,72 @@ fn answerable(d: &Dialog) -> bool {
     d.kind == DialogKind::Question && d.spec.is_none() && d.status == botler_store::DialogStatus::Open
 }
 
-/// The live binding a chat's current turn came in on, if it came over a channel.
+/// The channel a chat's reply goes to now: the one of the user's last message in its running
+/// turn. Questions and files it sends mid-turn go there too.
 pub async fn current(hub: &Hub, instance: &str) -> Result<Option<ChannelBinding>> {
-    let Some(d) = hub.store.last_delivered(instance).await? else { return Ok(None) };
-    let ev = hub.store.event(&d.event_id).await?;
-    let Some(via) = ev.payload.get("via").and_then(|v| serde_json::from_value::<Via>(v.clone()).ok()) else {
-        return Ok(None);
-    };
-    Ok(hub.store.channel_binding(&via.channel, &via.sender).await?.filter(|b| b.target == instance))
+    replying_to(hub, instance, hub.store.turn_started_at(instance).await?).await
 }
 
-/// A turn ended with `reply`: send it back if the turn came over a channel.
-pub async fn turn_ended(hub: &Hub, instance: &str, reply: &str) -> Result<()> {
-    let reply = reply.trim();
-    if reply.is_empty() {
-        return Ok(());
+/// The channel the reply of the turn that began at `began` goes to: the one the user's last
+/// message in the turn came over (none if it came from the web app, or the user wrote nothing).
+/// A message from another agent steered into the turn does not decide it: the reply to the
+/// user's channel message was dropped when one arrived before the turn ended. Without a known
+/// start, the turn is the last delivery.
+pub async fn replying_to(hub: &Hub, instance: &str, began: Option<DateTime<Utc>>) -> Result<Option<ChannelBinding>> {
+    for d in hub.store.delivered_in_turn(instance, began.unwrap_or_else(Utc::now)).await? {
+        let Some(m) = hub.store.event(&d.event_id).await?.user_message()? else { continue };
+        let Some(via) = m.via else { return Ok(None) };
+        return Ok(hub.store.channel_binding(&via.channel, &via.sender).await?.filter(|b| b.target == instance));
     }
-    if let Some(b) = current(hub, instance).await? {
-        let text: String = reply.chars().take(MAX_TEXT).collect();
-        hub.store.queue_outbox(&b.channel, &b.sender, &text, &[], None).await?;
+    Ok(None)
+}
+
+/// A turn ended with `reply`: send it back over the channel the user wrote on.
+pub async fn turn_ended(hub: &Hub, to: &ChannelBinding, reply: &str) -> Result<()> {
+    for part in split_text(reply, MAX_TEXT) {
+        hub.store.queue_outbox(&to.channel, &to.sender, &part, &[], None).await?;
     }
     Ok(())
+}
+
+/// `text` in parts of at most `max` characters, split after a paragraph, else a line, else a
+/// space where it can be. Cut to the limit, a long reply lost its end, and agents took to sending
+/// their answers themselves, which reached the user twice.
+pub fn split_text(text: &str, max: usize) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut rest = text.trim();
+    while rest.chars().count() > max {
+        let limit = botler_core::text::head_chars(rest, max).len();
+        let head = &rest[..limit];
+        let cut = ["\n\n", "\n", " "]
+            .iter()
+            .find_map(|sep| head.rfind(sep).filter(|&i| i > limit / 2).map(|i| i + sep.len()))
+            .unwrap_or(limit);
+        parts.push(rest[..cut].trim_end().to_string());
+        rest = rest[cut..].trim_start();
+    }
+    if !rest.is_empty() {
+        parts.push(rest.to_string());
+    }
+    parts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_text;
+
+    #[test]
+    fn long_replies_are_split_at_paragraphs_not_cut() {
+        assert_eq!(split_text("short", 10), vec!["short"]);
+        let text = format!("{}\n\n{}\n{}", "a".repeat(6), "b".repeat(3), "c".repeat(5));
+        assert_eq!(split_text(&text, 10), vec!["aaaaaa", "bbb\nccccc"]);
+        // No break to split at: cut at the limit, nothing lost.
+        let parts = split_text(&"x".repeat(25), 10);
+        assert_eq!(parts.concat(), "x".repeat(25));
+        assert!(parts.iter().all(|p| p.chars().count() <= 10));
+        // Characters, not bytes.
+        assert_eq!(split_text("ääää ääää", 5), vec!["ääää", "ääää"]);
+    }
 }
 
 /// Files the agent attached to its reply go out too.

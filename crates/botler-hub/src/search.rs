@@ -14,6 +14,7 @@
 //! Each document has a fixed rowid derived from `(source, ref, owner)`, so indexing it again
 //! replaces it.
 
+use botler_core::text::{ellipsize, head_bytes};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
@@ -315,17 +316,6 @@ struct Doc<'a> {
     body: &'a str,
 }
 
-fn clip(s: &str, max: usize) -> &str {
-    if s.len() <= max {
-        return s;
-    }
-    let mut end = max;
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    &s[..end]
-}
-
 async fn put(conn: &mut sqlx::SqliteConnection, d: &Doc<'_>) -> Result<()> {
     let id = rowid(d.source, d.reference, d.owner);
     sqlx::query("DELETE FROM docs WHERE rowid = ?").bind(id).execute(&mut *conn).await?;
@@ -336,7 +326,7 @@ async fn put(conn: &mut sqlx::SqliteConnection, d: &Doc<'_>) -> Result<()> {
         .bind(d.owner)
         .bind(d.at)
         .bind(d.title)
-        .bind(clip(d.body, MAX_BODY))
+        .bind(head_bytes(d.body, MAX_BODY))
         .execute(&mut *conn)
         .await?;
     Ok(())
@@ -452,7 +442,7 @@ fn entry_docs(item: &Item) -> Vec<(String, String, Option<&str>, String)> {
             let mut docs = vec![("assistant".to_string(), text.clone(), at, id.clone())];
             for (i, c) in tool_calls.iter().enumerate() {
                 let call = c.id.clone().unwrap_or_else(|| format!("{i}"));
-                let body = format!("{} {}", c.name, clip(&c.arguments.to_string(), 2000));
+                let body = format!("{} {}", c.name, head_bytes(&c.arguments.to_string(), 2000));
                 docs.push((format!("{} call", c.name), body, at, format!("{id}#{call}")));
             }
             docs
@@ -800,10 +790,7 @@ pub async fn search(hub: &Hub, caller: &Caller, a: Search) -> Result<SearchResul
 /// One line of at most [`SNIPPET_CHARS`].
 fn snippet(s: &str) -> String {
     let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    match flat.char_indices().nth(SNIPPET_CHARS) {
-        Some((i, _)) => format!("{}…", &flat[..i]),
-        None => flat,
-    }
+    ellipsize(&flat, SNIPPET_CHARS)
 }
 
 #[cfg(test)]

@@ -201,8 +201,7 @@ pub(crate) async fn launch_job(
     let run_dir = hub.paths.root.join("runs").join(&run.id);
     tokio::fs::create_dir_all(&run_dir).await?;
     let event_file = run_dir.join("event.json");
-    let event_json = serde_json::to_vec_pretty(&event.map_or(json!(null), |e| json!(e)))
-        .map_err(|e| HubError::Io(std::io::Error::other(e)))?;
+    let event_json = serde_json::to_vec_pretty(&event.map_or(json!(null), |e| json!(e)))?;
     tokio::fs::write(&event_file, event_json).await?;
     spec.mounts.push(Mount::Bind { src: event_file, dst: "/botler/event.json".into(), read_only: true });
     spec.env.insert("BOTLER_EVENT_FILE".into(), "/botler/event.json".into());
@@ -217,14 +216,14 @@ pub(crate) async fn launch_job(
     if let Some(settings) = &def.settings {
         // `botler.settings`: the values from settings.toml; the model fills in its defaults.
         let file = run_dir.join("settings.json");
-        let json = serde_json::to_vec_pretty(&settings.values).map_err(|e| HubError::Io(std::io::Error::other(e)))?;
+        let json = serde_json::to_vec_pretty(&settings.values)?;
         tokio::fs::write(&file, json).await?;
         spec.mounts.push(Mount::Bind { src: file, dst: SETTINGS_FILE.into(), read_only: true });
     }
     if run.kind == RunKind::Action {
         // Exactly the arguments the user approved.
         let p = crate::actions::proposal_of(hub, run).await?;
-        let args = serde_json::to_vec_pretty(&p.args).map_err(|e| HubError::Io(std::io::Error::other(e)))?;
+        let args = serde_json::to_vec_pretty(&p.args)?;
         let args_file = run_dir.join("args.json");
         tokio::fs::write(&args_file, args).await?;
         spec.mounts.push(Mount::Bind { src: args_file, dst: crate::actions::ARGS_FILE.into(), read_only: true });

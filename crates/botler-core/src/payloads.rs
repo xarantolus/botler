@@ -32,6 +32,16 @@ pub struct MessagePayload {
     pub via: Option<Via>,
 }
 
+impl Event {
+    /// The user's chat message in this event, or `None` if it is something else.
+    pub fn user_message(&self) -> Result<Option<MessagePayload>, serde_json::Error> {
+        if self.source != Source::User || self.kind != kinds::MESSAGE {
+            return Ok(None);
+        }
+        serde_json::from_value(self.payload.clone()).map(Some)
+    }
+}
+
 /// Where a message from the user came from: a channel service and the outside account.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 pub struct Via {

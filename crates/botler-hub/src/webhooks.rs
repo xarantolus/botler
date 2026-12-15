@@ -104,7 +104,7 @@ pub async fn receive(
         .unwrap_or_else(|_| serde_json::Value::String(String::from_utf8_lossy(&body).into_owned()));
     let payload = BuiltinPayload::WebhookReceived(WebhookReceivedPayload { name: name.clone(), content_type, body });
     let ev = Event::builtin(payload, Source::Webhook(name.clone()), Provenance::External, Utc::now())
-        .map_err(|e| HubError::Io(std::io::Error::other(e)))?;
+        .map_err(HubError::from)?;
     let id = ev.id;
     if trigger.spec.mode == Mode::Shadow {
         tracing::info!(webhook = %name, "shadow webhook trigger; journaled, not executed");

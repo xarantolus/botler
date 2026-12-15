@@ -353,7 +353,7 @@ impl Op for RequestVisit {
                 about: vec![],
                 priority: Priority::Blocking,
                 proposal_id: None,
-                spec: Some(serde_json::to_value(&spec).map_err(|e| HubError::Io(std::io::Error::other(e)))?),
+                spec: Some(serde_json::to_value(&spec).map_err(HubError::from)?),
                 expires_at,
             })
             .await?;

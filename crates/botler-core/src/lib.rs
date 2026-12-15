@@ -13,6 +13,7 @@ pub mod loops;
 pub mod model_error;
 pub mod payloads;
 pub mod routing;
+pub mod text;
 pub mod trigger;
 
 pub use defs::{Definitions, Diagnostic, load, load_with};

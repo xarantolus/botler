@@ -31,7 +31,7 @@ pub const HUB: &str = "hub";
 const ERROR_CHARS: usize = 300;
 
 fn clip(s: &str) -> String {
-    s.trim().chars().take(ERROR_CHARS).collect()
+    botler_core::text::head_chars(s.trim(), ERROR_CHARS).to_string()
 }
 
 /// `agent`'s turn ended in `error` (after pi's own retries) while `called` (the model and

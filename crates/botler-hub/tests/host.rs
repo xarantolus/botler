@@ -77,6 +77,7 @@ fn the_service_unit_keeps_the_files_install_was_given() {
         p("/opt/botler"),
         &[("--config", p("/home/me/apps/botler/config.toml")), ("--data", p("/home/me/my data/100%"))],
     );
-    let want = "\nExecStart=/opt/botler --config /home/me/apps/botler/config.toml --data \"/home/me/my data/100%%\" serve\n";
+    let want =
+        "\nExecStart=/opt/botler --config /home/me/apps/botler/config.toml --data \"/home/me/my data/100%%\" serve\n";
     assert!(unit.contains(want), "{unit}");
 }
