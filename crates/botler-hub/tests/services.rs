@@ -525,3 +525,39 @@ async fn an_incident_that_went_away_by_itself_is_resolved() {
     assert_eq!(status(looping.id.clone()).await, IncidentStatus::Open);
     assert!(store.incident(&svc.id).await.unwrap().resolution.unwrap().contains("by itself"));
 }
+
+#[tokio::test]
+async fn jobs_read_only_the_event_types_they_declare() {
+    use botler_core::event::{Provenance, Source, kinds};
+    let e = with_service(&format!("{SVC}reads = [\"monitor.*\"]\n")).await;
+    services::reconcile(&e.hub).await.unwrap();
+    let at = Utc::now();
+    let source = || Source::Runnable("monitor".into());
+    for kind in ["monitor.listing", "monitor.price", "mail.received"] {
+        let ev = botler_core::Event::new(kind, source(), Provenance::External, at);
+        e.hub.store.append_event(&ev).await.unwrap();
+    }
+    let user = botler_core::Event::new(kinds::MESSAGE, Source::User, Provenance::Trusted, at);
+    e.hub.store.append_event(&user.payload(json!({"text": "private"}))).await.unwrap();
+
+    let caller = ops::Caller::resolve(&e.hub, Principal::Run { run_id: current(&e).await.id }).await.unwrap();
+    let get = |q: serde_json::Value| ops::call(&e.hub, &caller, "get_events", q);
+    let kinds_of = |v: serde_json::Value| {
+        v.as_array().unwrap().iter().map(|e| e["type"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(kinds_of(get(json!({"type": "monitor.listing"})).await.unwrap()), ["monitor.listing"]);
+    let mut all = kinds_of(get(json!({"type": "monitor.*"})).await.unwrap());
+    all.sort();
+    assert_eq!(all, ["monitor.listing", "monitor.price"]);
+    assert!(matches!(get(json!({"type": "mail.received"})).await, Err(ops::OpError::Forbidden(_))));
+    assert!(matches!(get(json!({"type": "*"})).await, Err(ops::OpError::Forbidden(_))));
+    assert!(matches!(get(json!({})).await, Err(ops::OpError::BadRequest(_))), "a job names the type");
+
+    // Declaring a new type to read asks the user.
+    let applied = e.hub.applied().await;
+    let mut before = applied.defs.clone();
+    before.jobs.get_mut("app").unwrap().spec.reads.clear();
+    let esc = botler_core::change::preview(&before, &applied.defs, &[], Utc::now()).escalations;
+    assert!(esc.iter().any(|x| matches!(x,
+        botler_core::change::Escalation::EventsReadable { job, events } if job == "app" && events == "monitor.*")));
+}

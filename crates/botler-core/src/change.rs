@@ -69,6 +69,11 @@ pub enum Escalation {
     MonorepoGranted {
         job: String,
     },
+    /// A job may read events of these types from the journal.
+    EventsReadable {
+        job: String,
+        events: String,
+    },
     /// A service gets (or changes) a UI the user opens inside botler.
     AppAdded {
         job: String,
@@ -150,6 +155,7 @@ impl Escalation {
             Self::MonorepoGranted { job } => {
                 format!("lets job `{job}` read the monorepo and push branches for the chat that started it")
             }
+            Self::EventsReadable { job, events } => format!("lets job `{job}` read `{events}` events"),
             Self::ServiceReached { job, service } => format!("lets job `{job}` reach service `{service}`"),
             Self::PortPublished { job, reach } => format!("makes service `{job}` reachable from {reach}"),
             Self::McpStdioAdded { agent, server, command } => {
@@ -379,6 +385,11 @@ pub fn preview(old: &Definitions, new: &Definitions, changed_paths: &[String], n
         }
         if j.spec.monorepo && !prev.is_some_and(|p| p.spec.monorepo) {
             esc.insert(Escalation::MonorepoGranted { job: j.name.clone() });
+        }
+        for r in &j.spec.reads {
+            if !prev.is_some_and(|p| p.spec.reads.contains(r)) {
+                esc.insert(Escalation::EventsReadable { job: j.name.clone(), events: r.clone() });
+            }
         }
         if j.spec.app.is_some() && !prev.is_some_and(|p| p.spec.app.is_some()) {
             esc.insert(Escalation::AppAdded { job: j.name.clone() });

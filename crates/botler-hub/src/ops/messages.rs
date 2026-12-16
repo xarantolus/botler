@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use botler_core::routing::matches_type;
 use botler_core::{Event, Provenance};
 use botler_store::EventQuery;
 use chrono::Utc;
@@ -249,17 +250,38 @@ pub struct GetEvents {
 impl Op for GetEvents {
     const NAME: &'static str = "get_events";
     const DESCRIPTION: &'static str =
-        "Read the event journal, newest first: filter by type (`mail.*`) or conversation (`correlation`).";
-    const WHO: Who = Who::UserAndAgents;
+        "Read the event journal, newest first: filter by type (`mail.*`) or conversation (`correlation`). Jobs read only the types their job.toml lists in `reads`, and must name one.";
+    const WHO: Who = Who::Everyone;
     type Output = Vec<Event>;
 
-    async fn call(self, hub: &Arc<Hub>, _: &Caller) -> Result<Vec<Event>, OpError> {
+    async fn call(self, hub: &Arc<Hub>, caller: &Caller) -> Result<Vec<Event>, OpError> {
+        // A run reads only what its job declares: the journal also holds the user's messages.
+        let reads = match (&caller.principal, &caller.runnable) {
+            (Principal::Run { .. }, Some(job)) => {
+                let reads = hub.applied().await.defs.jobs.get(job).map(|j| j.spec.reads.clone()).unwrap_or_default();
+                let Some(kind) = &self.kind else {
+                    return Err(OpError::BadRequest("a job must name the event `type` it reads".into()));
+                };
+                if !reads.iter().any(|r| r == kind || matches_type(r, kind)) {
+                    return Err(OpError::Forbidden(format!(
+                        "job {job} does not read `{kind}` events: list the type in `reads` in its job.toml"
+                    )));
+                }
+                Some(reads)
+            }
+            (Principal::Run { .. }, None) => return Err(OpError::Forbidden("get_events: no job".into())),
+            _ => None,
+        };
         let q = EventQuery {
             kind: self.kind,
             correlation: self.correlation,
             since: None,
             limit: self.limit.unwrap_or(20).min(200),
         };
-        Ok(hub.store.events(&q).await?)
+        let mut events = hub.store.events(&q).await?;
+        if let Some(reads) = reads {
+            events.retain(|e| reads.iter().any(|r| matches_type(r, &e.kind)));
+        }
+        Ok(events)
     }
 }

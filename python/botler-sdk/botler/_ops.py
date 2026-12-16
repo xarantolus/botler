@@ -481,7 +481,7 @@ def memory_history(*, path: str) -> list[dict[str, Any]]:
 
 
 def get_events(*, type: str | None = None, correlation: str | None = None, limit: int | None = None) -> list[dict[str, Any]]:
-    """Read the event journal, newest first: filter by type (`mail.*`) or conversation (`correlation`)."""
+    """Read the event journal, newest first: filter by type (`mail.*`) or conversation (`correlation`). Jobs read only the types their job.toml lists in `reads`, and must name one."""
     return call("get_events", {"type": type, "correlation": correlation, "limit": limit})
 
 

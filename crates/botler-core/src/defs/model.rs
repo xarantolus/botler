@@ -547,6 +547,10 @@ pub struct Job {
     /// Declared event types this job or service emits (listed as their producer).
     #[serde(default)]
     pub emits: Vec<String>,
+    /// Event types its runs may read from the journal with `get_events` (`monitor.listing`,
+    /// `monitor.*`). Jobs read nothing else of it; each new type asks the user once.
+    #[serde(default)]
+    pub reads: Vec<String>,
     /// Services: `http://<name>:<port>/mcp` is an MCP server, so a chat granted the service
     /// (`request_access("service:<name>")`) gets its tools, not only the network path to it.
     #[serde(default)]
