@@ -28,9 +28,15 @@ const marked = new Marked({
       const html = base.text.call(this, token);
       return inLink || ("tokens" in token && token.tokens) ? html : linkProse(html, refs);
     },
-    // In a box that scrolls sideways: a table keeps its natural column widths.
+    // In a box that scrolls sideways (style.css). Columns of long text get a minimum width, so
+    // the table scrolls instead of squeezing them to a word per line next to wide neighbours.
     table(token: Tokens.Table) {
-      return `<div class="md-table">${base.table.call(this, token)}</div>\n`;
+      const longest = token.header.map((h, i) =>
+        Math.max(h.text.length, ...token.rows.map((r) => r[i]?.text.length ?? 0)),
+      );
+      const cols = longest.map((n) => `<col${n > 60 ? ' class="md-long"' : n > 20 ? ' class="md-medium"' : ""}>`);
+      const html = base.table.call(this, token).replace("<table>", `<table><colgroup>${cols.join("")}</colgroup>`);
+      return `<div class="md-table">${html}</div>\n`;
     },
     link(token: Tokens.Link) {
       inLink++;

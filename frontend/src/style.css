@@ -115,6 +115,12 @@
     border-collapse: collapse;
     font-size: 0.92em;
   }
+  .md col.md-medium {
+    width: 10em;
+  }
+  .md col.md-long {
+    width: 22em;
+  }
   .md :where(td, th) {
     overflow-wrap: normal;
     border: 1px solid var(--ui-border);
