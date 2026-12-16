@@ -105,16 +105,22 @@
     border-inline-start: 3px solid var(--ui-border-accented);
     color: var(--ui-text-muted);
   }
-  .md table {
-    display: block;
+  /* Tables sit in a box (lib/markdown.ts) that scrolls when one is wider than the column, so
+     cells wrap only at spaces and never squeeze to a word each. */
+  .md .md-table {
+    max-width: 100%;
     overflow-x: auto;
+  }
+  .md table {
     border-collapse: collapse;
     font-size: 0.92em;
   }
   .md :where(td, th) {
+    overflow-wrap: normal;
     border: 1px solid var(--ui-border);
     padding: 0.3em 0.7em;
     text-align: start;
+    vertical-align: top;
   }
   .md th {
     background: var(--ui-bg-elevated);

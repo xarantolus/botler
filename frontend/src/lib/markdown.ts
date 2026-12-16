@@ -28,6 +28,10 @@ const marked = new Marked({
       const html = base.text.call(this, token);
       return inLink || ("tokens" in token && token.tokens) ? html : linkProse(html, refs);
     },
+    // In a box that scrolls sideways: a table keeps its natural column widths.
+    table(token: Tokens.Table) {
+      return `<div class="md-table">${base.table.call(this, token)}</div>\n`;
+    },
     link(token: Tokens.Link) {
       inLink++;
       try {
