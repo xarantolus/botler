@@ -2,6 +2,7 @@
 // One tool call of an agent turn: its name and what it was asked, with arguments and result
 // folded away; spinning while it runs. The result is shown as what it is (lib/toolResult.ts):
 // links, a table, key/value pairs, Markdown, an image, or code; the raw text one click away.
+// While it runs, the last lines of its output so far show under it.
 import { computed, ref } from "vue";
 import { argsSummary, argsText, resultText, toolIcon } from "../../lib/tools";
 import { resultView } from "../../lib/toolResult";
@@ -30,6 +31,10 @@ const view = computed(() =>
     : resultView(output.value, failed.value, state.session?.tool_renders[props.part.toolName]),
 );
 const raw = ref(false);
+/** What it has output so far, while it runs (pi streams it). */
+const live = computed(() => (props.running ? (state.toolOutput[props.part.toolCallId] ?? "") : ""));
+/** The last lines of that, shown under the call while it runs. */
+const tail = computed(() => live.value.trimEnd().split("\n").slice(-6).join("\n"));
 const suffix = computed(() => {
   const s = argsSummary(props.part.input, 72);
   if (failed.value) return s ? `${s} · failed` : "failed";
@@ -38,6 +43,7 @@ const suffix = computed(() => {
 </script>
 
 <template>
+  <div class="min-w-0">
   <UChatTool
     :text="part.toolName"
     :suffix="suffix"
@@ -57,7 +63,8 @@ const suffix = computed(() => {
     }"
   >
     <CodeBlock v-if="args" label="Arguments" :text="args" max-height="16rem" />
-    <p v-if="!view" class="text-xs text-dimmed">{{ running ? "Running…" : "No result yet." }}</p>
+    <CodeBlock v-if="!view && live" label="Output so far" :text="live" max-height="20rem" />
+    <p v-else-if="!view" class="text-xs text-dimmed">{{ running ? "Running…" : "No result yet." }}</p>
     <CodeBlock v-else-if="view.kind === 'code' || raw" label="Result" :text="output ?? ''" max-height="20rem" />
     <div v-else>
       <div class="mb-1 flex items-center justify-between text-xs font-medium text-muted">
@@ -94,4 +101,10 @@ const suffix = computed(() => {
       />
     </div>
   </UChatTool>
+  <pre
+    v-if="tail && !(shell.open[part.toolCallId] ?? false)"
+    class="ms-6 mt-1 overflow-hidden rounded-md bg-muted px-2.5 py-1.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-muted"
+    aria-live="off"
+  >{{ tail }}</pre>
+  </div>
 </template>

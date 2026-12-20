@@ -28,4 +28,15 @@ describe("live stream", () => {
     onPi("botler", { type: "compaction_end", reason: "overflow", aborted: false });
     expect(state.compacting).toBeNull();
   });
+
+  it("keeps a running tool's output until it ends", () => {
+    watch("botler");
+    const update = (text: string) =>
+      onPi("botler", { type: "tool_execution_update", toolCallId: "c1", partialResult: { content: [{ type: "text", text }] } });
+    update("building");
+    update("building\nok");
+    expect(state.toolOutput.c1).toBe("building\nok");
+    onPi("botler", { type: "tool_execution_end", toolCallId: "c1", result: {} });
+    expect(state.toolOutput.c1).toBeUndefined();
+  });
 });

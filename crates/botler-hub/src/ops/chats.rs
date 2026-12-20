@@ -13,6 +13,9 @@ use super::{Caller, Op, OpError, SendMessage, Who};
 use crate::hub::{Hub, HubError};
 use crate::router;
 
+/// How much of each chat's task `list_chats` shows.
+const TASK_CHARS: usize = 300;
+
 #[derive(Debug, Deserialize, JsonSchema, TS)]
 pub struct SetChatTitle {
     pub title: String,
@@ -211,6 +214,7 @@ pub struct ChatSummary {
     pub slug: Option<String>,
     pub definition: String,
     pub state: ChatState,
+    /// The start of the task it was started with (`read_session` has all of it).
     pub task: Option<String>,
     pub last_active: DateTime<Utc>,
 }
@@ -264,7 +268,7 @@ impl Op for ListChats {
                 slug: i.slug,
                 definition: i.definition,
                 state,
-                task: i.task,
+                task: i.task.map(|t| botler_core::text::ellipsize(&t, TASK_CHARS)),
                 last_active: i.last_active,
             });
         }

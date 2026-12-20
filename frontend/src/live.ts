@@ -56,6 +56,7 @@ function send(msg: ClientMessage) {
 export function watch(instance: string | null) {
   watched = instance;
   state.streaming = noLive();
+  state.toolOutput = {};
   state.compacting = null;
   send({ type: "watch", instance });
 }
@@ -91,6 +92,20 @@ export function onPi(instance: string, ev: Record<string, unknown>) {
     if (typeof delta?.delta !== "string") return;
     if (delta.type === "text_delta") state.streaming.text += delta.delta;
     else if (delta.type === "thinking_delta") state.streaming.thinking += delta.delta;
+    return;
+  }
+  // A running tool's output so far (pi sends all of it each time, its tail when long), until it
+  // ends: then the session has the result.
+  if (type === "tool_execution_update" && typeof ev.toolCallId === "string") {
+    const content = (ev.partialResult as { content?: unknown } | undefined)?.content;
+    const text = Array.isArray(content)
+      ? content.flatMap((c: { type?: unknown; text?: unknown }) => (c?.type === "text" && typeof c.text === "string" ? [c.text] : [])).join("")
+      : "";
+    if (text) state.toolOutput[ev.toolCallId] = text;
+    return;
+  }
+  if (type === "tool_execution_end" && typeof ev.toolCallId === "string") {
+    delete state.toolOutput[ev.toolCallId];
     return;
   }
   // Kept until the refreshed session has the message (store.ts hands it over), which it finds by

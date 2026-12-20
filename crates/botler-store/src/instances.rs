@@ -27,6 +27,10 @@ pub struct Instance {
     pub parent: Option<String>,
     /// Spawn depth: 0 for chats not spawned by an agent, the parent's depth + 1 otherwise.
     pub depth: u32,
+    /// The task it was started with. Not sent: its first message carries it, and every listing of
+    /// chats (the web app's on each connect) would carry all of them, megabytes.
+    #[serde(skip_serializing)]
+    #[ts(skip)]
     pub task: Option<String>,
     pub title: Option<String>,
     /// Unique human-friendly alias, e.g. `groundstation-antenna-fix`.

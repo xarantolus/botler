@@ -30,6 +30,14 @@ const props = defineProps<{
   following: boolean;
 }>();
 
+/** The agent turn still going: the last message but the queued ones, while the agent works.
+ * Only its tool calls can be running (an older call without a result was cut off). */
+const liveIndex = computed(() => {
+  if (props.status === "ready") return -1;
+  const i = props.messages.findLastIndex((m) => !m.metadata?.queued);
+  return props.messages[i]?.role === "assistant" ? i : -1;
+});
+
 const list = useTemplateRef<HTMLElement>("list");
 /** Space between messages, px. */
 const GAP = 20;
@@ -142,7 +150,7 @@ const compacting = computed(() => {
       >
         <TranscriptEntry
           :message="props.messages[row.index]!"
-          :busy="props.status !== 'ready'"
+          :busy="row.index === liveIndex"
           :queued-note="props.queuedNote"
           :instance="props.instance"
         />
@@ -152,7 +160,7 @@ const compacting = computed(() => {
       <UIcon name="i-lucide-fold-vertical" class="size-4 animate-pulse text-muted" />
       <UChatShimmer :text="compacting" />
     </div>
-    <UChatMessage v-else-if="props.status === 'submitted'" id="indicator" role="assistant" side="left" variant="naked" :parts="[]">
+    <UChatMessage v-else-if="props.status !== 'ready'" id="indicator" role="assistant" side="left" variant="naked" :parts="[]">
       <template #content>
         <div class="flex items-center gap-2 py-1 text-sm">
           <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin text-muted" />

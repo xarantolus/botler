@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The parts of one transcript message (lib/transcript.ts), each with the kit's chat element for
 // it: reasoning, text (Markdown), tool calls, and botler's own parts as cards. Each run of tool
-// calls the agent has moved on from folds into one line (lib/steps.ts); its remarks stay.
+// calls folds into one line (lib/steps.ts), the latest step of the run still going below it.
 import { computed } from "vue";
 import { fileGroups } from "../../lib/fileGroups";
 import type { TranscriptMessage } from "../../lib/transcript";
@@ -18,7 +18,7 @@ import ToolCall from "./ToolCall.vue";
 const props = defineProps<{ message: TranscriptMessage; busy: boolean }>();
 /** The message's stable key (an agent turn keeps it from streamed to persisted). */
 const key = computed(() => props.message.metadata?.key ?? props.message.id);
-const folds = computed(() => (props.message.role === "assistant" ? foldsOf(props.message.parts) : []));
+const folds = computed(() => (props.message.role === "assistant" ? foldsOf(props.message.parts, props.busy) : []));
 const foldOf = (i: number) => foldAt(props.message.parts, folds.value, i);
 const stepsKey = (start: number) => `${key.value}:steps:${start}`;
 const groups = computed(() => fileGroups(props.message.parts));

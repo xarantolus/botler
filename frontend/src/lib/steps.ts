@@ -1,7 +1,8 @@
-// How an agent turn folds: each run of thinking and tool calls the agent has moved on from (a
-// remark of its follows) becomes one line, "Used 3 tools, edited 2 files". What it says between
-// them stays in the flow, and so do cards (requests, files, errors). The run it is still in
-// shows its latest tool calls as they run, the earlier ones folded ("Used 5 tools so far").
+// How an agent turn folds: each run of thinking and tool calls (cards between them do not split
+// it; a remark of the agent ends it) becomes one line, "Used 3 tools, edited 2 files", with what
+// it says between runs and its cards in the flow. A run that is one step is that step's own line.
+// While a run goes on, everything but its latest step is folded from the second step on, so the
+// fold's line stays where it is and the latest step below it is the only thing that changes.
 
 import type { TranscriptPart } from "./transcript";
 
@@ -36,33 +37,26 @@ function summary(steps: TranscriptPart[]): string {
   return s[0]!.toUpperCase() + s.slice(1);
 }
 
-/** Tool calls of the run still going that stay visible. */
-const LATEST = 3;
-
-/** The folds of a turn's parts: its runs of tool calls (with their thinking) that text follows.
- * A run of thinking alone is not folded: it is one line already. */
-export function foldsOf(parts: TranscriptPart[]): Fold[] {
+/** The folds of a turn's parts. `live`: the turn is still going, so its last run is too. */
+export function foldsOf(parts: TranscriptPart[], live = false): Fold[] {
   const folds: Fold[] = [];
-  let start = -1;
+  /** The step parts of the run being collected. */
+  let steps: number[] = [];
+  const close = (end: number) => {
+    const run = steps.map((k) => parts[k]!);
+    if (steps.length > 1 && run.some((r) => r.type === "dynamic-tool")) {
+      folds.push({ start: steps[0]!, end, summary: summary(run) });
+    }
+    steps = [];
+  };
   parts.forEach((p, i) => {
-    if (STEPS.has(p.type)) {
-      if (start < 0) start = i;
-      return;
-    }
-    const run = start < 0 ? [] : parts.slice(start, i);
-    if (p.type === "text" && run.some((r) => r.type === "dynamic-tool")) {
-      folds.push({ start, end: i, summary: summary(run) });
-    }
-    // Only text ends a run: a card between two tools does not split it.
-    if (p.type === "text") start = -1;
+    if (STEPS.has(p.type)) steps.push(i);
+    else if (p.type === "text") close(i);
   });
-  if (start >= 0) {
-    const tools = parts.flatMap((p, i) => (i >= start && p.type === "dynamic-tool" ? [i] : []));
-    if (tools.length > LATEST + 1) {
-      const end = tools[tools.length - LATEST]!;
-      folds.push({ start, end, summary: `${summary(parts.slice(start, end))} so far` });
-    }
-  }
+  if (live && steps.length > 1) {
+    const latest = steps.pop()!;
+    folds.push({ start: steps[0]!, end: latest, summary: `${summary(steps.map((k) => parts[k]!))} so far` });
+  } else close(parts.length);
   return folds;
 }
 

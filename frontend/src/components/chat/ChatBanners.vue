@@ -17,7 +17,8 @@ const emit = defineEmits<{ showRequest: [] }>();
 const breakers = computed(() => state.status?.breakers ?? []);
 const held = computed(() => heldFor(props.instance.name, breakers.value));
 const paused = computed(() => pausing(props.instance.name, breakers.value));
-const report = computed(() => props.instance.archive_report);
+/** A restored chat keeps its last archive report; the banner is for one still archived. */
+const report = computed(() => (props.instance.state === "archived" ? props.instance.archive_report : null));
 /** The handover report is folded to its start: unfolded it can be longer than the screen. */
 const reportOpen = ref(false);
 const sleepingForYou = computed(() => props.badge?.label === "waiting for you");

@@ -49,6 +49,8 @@ export interface AppState {
   sessionError: string | null;
   /** The assistant message streaming in for the viewed chat. */
   streaming: LiveMessage;
+  /** What the viewed chat's running tool calls have output so far, by tool call id. */
+  toolOutput: Record<string, string>;
   /** The viewed chat's conversation is being compacted (pi's compaction_start): since when, why. */
   compacting: { since: number; reason: string } | null;
   showArchived: boolean;
@@ -75,6 +77,7 @@ export const state = plainReactive<AppState>({
   session: null,
   sessionError: null,
   streaming: noLive(),
+  toolOutput: {},
   compacting: null,
   showArchived: false,
 });
@@ -344,6 +347,7 @@ export function clearSession() {
   state.session = null;
   state.sessionError = null;
   state.streaming = noLive();
+  state.toolOutput = {};
 }
 
 export function trackWake(instance: string, waking: boolean) {
