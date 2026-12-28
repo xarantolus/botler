@@ -173,11 +173,11 @@ async fn ensure_running(hub: &Hub, def: &JobDef, commit: &str, now: DateTime<Utc
     if last.as_ref().is_some_and(|r| !r.status.is_terminal()) {
         return Ok(());
     }
-    // An ended run's container that still runs is being stopped (`end` finishes the run first):
-    // starting now would race it for the name. Not forever, though: one that would not stop is
-    // replaced, and the start says why it could not.
+    // An ended run whose container is still there is being stopped and cleaned up (`end` finishes
+    // the run first, then stops the container and collects its logs): starting now would race it
+    // for the name. Not forever, though: a leftover is replaced once this wait is over.
     if let Some(r) = last.as_ref().filter(|r| r.finished_at.is_some_and(|f| now - f < STOPPING_WAIT))
-        && jobs::own_container(hub, r).await?.is_some_and(|c| c.running)
+        && jobs::own_container(hub, r).await?.is_some()
     {
         return Ok(());
     }

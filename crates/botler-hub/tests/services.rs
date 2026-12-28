@@ -572,8 +572,12 @@ async fn a_restart_leaves_the_next_runs_container_alone() {
     e.hub.store.finish_run(&old.id, RunStatus::Cancelled, None, Some("restarted")).await.unwrap();
     services::reconcile(&e.hub).await.unwrap();
     assert_eq!(runs(&e).await.len(), 1);
-    // Once it stopped, the next run starts under the same name.
+    // Nor once it exited, before its logs are collected and it is removed; then the next run starts
+    // under the same name.
     e.fake.exit(&name, 0);
+    services::reconcile(&e.hub).await.unwrap();
+    assert_eq!(runs(&e).await.len(), 1);
+    e.hub.containers.remove(&name).await.unwrap();
     services::reconcile(&e.hub).await.unwrap();
     let new = current(&e).await;
     assert_ne!(new.id, old.id);

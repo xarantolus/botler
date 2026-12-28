@@ -320,8 +320,9 @@ pub async fn on_exit(hub: &Hub, run_id: &str, exit_code: Option<i64>, oom: bool)
         // (pause, change, removal) finish the run first, so they are not reported here.
         let reason = if oom { "out of memory".to_string() } else { format!("service exited (code {exit_code:?})") };
         let transitioned = hub.store.finish_run(run_id, RunStatus::Failed, exit_code, Some(&reason)).await?;
-        finalize_container(hub, &run).await;
+        // A run the hub ended is the ender's to clean up: it still collects the logs.
         if transitioned {
+            finalize_container(hub, &run).await;
             let kind = if oom { "oom" } else { "exit" };
             failures::report(hub, failure(&run, kind, exit_code, failures::tail(&logs, 40))).await?;
         }

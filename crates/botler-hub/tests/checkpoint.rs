@@ -13,8 +13,26 @@ use chrono::{Duration, Utc};
 use common::{Env, env};
 use serde_json::json;
 
-async fn settle() {
+/// Let the first turn run, then wait until it ended (a fixed pause alone is too short on a loaded
+/// machine, and a busy chat is not reaped).
+async fn settle(e: &Env) {
+    assert!(idle_within(e, 100).await, "a chat is still busy");
+}
+
+/// Whether every chat is idle within `tries` × 50 ms (after a first 100 ms for turns to start).
+async fn idle_within(e: &Env, tries: u32) -> bool {
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    for _ in 0..tries {
+        if !any_busy(e).await {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    false
+}
+
+async fn any_busy(e: &Env) -> bool {
+    e.hub.agents.all().await.iter().any(|a| a.busy())
 }
 
 /// A chat the user said something to; returns it and its container.
@@ -31,7 +49,7 @@ async fn talked_to(e: &Env, def: &str) -> (String, String) {
     e.hub.emit(ev).await.unwrap();
     e.route().await;
     agents::dispatch_pending(&e.hub).await.unwrap();
-    settle().await;
+    settle(e).await;
     let container = agents::container_name(&e.hub, &chat);
     assert!(e.fake.prompts(&container).last().unwrap().contains("short answers"));
     (chat, container)
@@ -45,7 +63,8 @@ fn checkpoints(e: &Env, container: &str) -> usize {
 async fn reap(e: &Env, later: Duration) {
     agents::reap_idle(&e.hub, Utc::now() + later).await.unwrap();
     agents::dispatch_pending(&e.hub).await.unwrap();
-    settle().await;
+    // A hanging turn stays busy (a test wants that); others end well within this.
+    idle_within(e, 40).await;
 }
 
 #[tokio::test]
