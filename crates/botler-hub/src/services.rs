@@ -163,11 +163,22 @@ const RETRY_GAP: chrono::TimeDelta = chrono::TimeDelta::seconds(30);
 /// unhealthy.
 const CHECKS_BEFORE_UNHEALTHY: u32 = 3;
 
+/// How long a new run of a service waits for its ended run's container to stop.
+const STOPPING_WAIT: chrono::TimeDelta = chrono::TimeDelta::minutes(1);
+
 /// Start `def` unless it runs, is backing off or is crash-looping.
 async fn ensure_running(hub: &Hub, def: &JobDef, commit: &str, now: DateTime<Utc>) -> Result<()> {
     let name = &def.name;
     let last = hub.store.runs_for(name, 1).await?.into_iter().next();
     if last.as_ref().is_some_and(|r| !r.status.is_terminal()) {
+        return Ok(());
+    }
+    // An ended run's container that still runs is being stopped (`end` finishes the run first):
+    // starting now would race it for the name. Not forever, though: one that would not stop is
+    // replaced, and the start says why it could not.
+    if let Some(r) = last.as_ref().filter(|r| r.finished_at.is_some_and(|f| now - f < STOPPING_WAIT))
+        && jobs::own_container(hub, r).await?.is_some_and(|c| c.running)
+    {
         return Ok(());
     }
     let restart = &def.spec.restart;
@@ -224,9 +235,11 @@ async fn end(hub: &Hub, run: &Run, status: RunStatus, reason: &str) -> Result<Op
         return Ok(None);
     }
     let name = container_name(hub, &run.runnable);
-    match hub.containers.stop(&name, 10).await {
-        Ok(()) | Err(botler_runtime::ContainerError::NotFound(_)) => {}
-        Err(e) => return Err(e.into()),
+    if jobs::own_container(hub, run).await?.is_some() {
+        match hub.containers.stop(&name, 10).await {
+            Ok(()) | Err(botler_runtime::ContainerError::NotFound(_)) => {}
+            Err(e) => return Err(e.into()),
+        }
     }
     let logs = jobs::collect_logs(hub, &name, &run.id).await;
     jobs::finalize_container(hub, run).await;

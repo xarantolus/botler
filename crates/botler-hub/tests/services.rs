@@ -561,3 +561,27 @@ async fn jobs_read_only_the_event_types_they_declare() {
     assert!(esc.iter().any(|x| matches!(x,
         botler_core::change::Escalation::EventsReadable { job, events } if job == "app" && events == "monitor.*")));
 }
+
+#[tokio::test]
+async fn a_restart_leaves_the_next_runs_container_alone() {
+    let e = with_service(SVC).await;
+    services::reconcile(&e.hub).await.unwrap();
+    let old = current(&e).await;
+    let name = services::container_name(&e.hub, "app");
+    // The run is ended (as a stop does first) while its container still stops: no second run yet.
+    e.hub.store.finish_run(&old.id, RunStatus::Cancelled, None, Some("restarted")).await.unwrap();
+    services::reconcile(&e.hub).await.unwrap();
+    assert_eq!(runs(&e).await.len(), 1);
+    // Once it stopped, the next run starts under the same name.
+    e.fake.exit(&name, 0);
+    services::reconcile(&e.hub).await.unwrap();
+    let new = current(&e).await;
+    assert_ne!(new.id, old.id);
+    assert_eq!(new.status, RunStatus::Running);
+    // The old container's exit, handled late, does not take the new one with it.
+    botler_hub::jobs::on_exit(&e.hub, &old.id, Some(0), false).await.unwrap();
+    assert!(e.fake.containers()[&name].running);
+    services::reconcile(&e.hub).await.unwrap();
+    assert_eq!((current(&e).await.id, current(&e).await.status), (new.id, RunStatus::Running));
+    assert!(app_incidents(&e).await.is_empty());
+}

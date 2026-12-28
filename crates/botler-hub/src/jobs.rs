@@ -32,6 +32,13 @@ pub fn run_container(hub: &Hub, run: &Run) -> String {
     }
 }
 
+/// `run`'s container, if its name still holds it. A service's name is stable: once its run has
+/// ended, the name may already hold the next run's container, which is not this run's to touch.
+pub(crate) async fn own_container(hub: &Hub, run: &Run) -> Result<Option<botler_runtime::ContainerInfo>> {
+    let c = hub.containers.inspect(&run_container(hub, run)).await?;
+    Ok(c.filter(|c| c.labels.get(RUN_LABEL) == Some(&run.id)))
+}
+
 /// Start a run of oneshot job `job`. Returns the run id, or `None` if skipped by its overlap
 /// policy.
 pub async fn start(hub: &Hub, job: &str, trigger: Option<&str>, event: Option<&Event>) -> Result<Option<String>> {
@@ -414,8 +421,14 @@ pub(crate) async fn collect_logs(hub: &Hub, container: &str, run_id: &str) -> St
 
 pub(crate) async fn finalize_container(hub: &Hub, run: &Run) {
     let name = run_container(hub, run);
-    if let Err(e) = hub.containers.remove(&name).await {
-        tracing::error!(container = %name, error = %e, "could not remove finished container");
+    match own_container(hub, run).await {
+        Ok(Some(_)) => {
+            if let Err(e) = hub.containers.remove(&name).await {
+                tracing::error!(container = %name, error = %e, "could not remove finished container");
+            }
+        }
+        Ok(None) => {}
+        Err(e) => tracing::error!(container = %name, error = %e, "could not inspect finished container"),
     }
     environment::cleanup_secrets(&hub.paths.root.join("runs").join(&run.id).join("secrets")).await;
 }
