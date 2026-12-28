@@ -142,9 +142,10 @@ pub fn systemd_unit(exe: &Path, flags: &[(&str, &Path)]) -> String {
          # The data directory, address and mirror come from the config file (optional, `data`,\n\
          # `listen`, `mirror`); secrets from files in the secrets directory (optional).\n\
          ExecStart={command} serve\n\
-         # SIGTERM goes to the hub only; it stops its agent containers, then exits. Anything left after\n\
-         # the timeout is killed.\n\
-         KillMode=mixed\n\
+         # SIGTERM goes to the hub only; it stops its agent containers, then exits. Nothing else is\n\
+         # killed: services outlive the hub, and their containers' conmon, fuse-overlayfs and\n\
+         # rootlessport run in this cgroup (killing fuse-overlayfs takes a container's files away).\n\
+         KillMode=process\n\
          TimeoutStopSec=90\n\
          Restart=always\n\
          RestartSec=5\n\
