@@ -156,7 +156,11 @@ async fn authenticate(State(hub): State<AppState>, mut req: Request, next: Next)
             req.extensions_mut().insert(p);
             next.run(req).await
         }
-        Err(e) => (StatusCode::UNAUTHORIZED, e.to_string()).into_response(),
+        Err(e) => {
+            // A container whose token is refused loses every hub tool; say so where it shows.
+            tracing::warn!(path = %req.uri().path(), error = %e, "refused a bearer token");
+            (StatusCode::UNAUTHORIZED, e.to_string()).into_response()
+        }
     }
 }
 

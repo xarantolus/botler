@@ -17,8 +17,9 @@ use crate::hub::{Hub, HubError, Result};
 use crate::jobs::{RUN_LABEL, RUNNABLE_LABEL};
 
 pub const SDK_DIR: &str = "/opt/botler/sdk";
-/// Upper bound only: agent tokens die with their wake (see `Agents::wakes`).
-const AGENT_TOKEN_TTL_HOURS: i64 = 24 * 7;
+/// No real bound: an agent token lives as long as its wake (`Caller::resolve` refuses it once the
+/// container stops), like a service's. A time limit only broke chats whose container ran longer.
+const AGENT_TOKEN_TTL_DAYS: i64 = 3650;
 
 /// What runs in an environment.
 pub enum Runnable<'a> {
@@ -75,7 +76,7 @@ pub async fn container_spec(
             spec.remove_on_exit = true;
             let who = Principal::Agent { instance: instance.name.clone(), wake: wake.into() };
             let secrets = hub.paths.root.join("agent-secrets").join(&instance.name);
-            Some((who, Duration::hours(AGENT_TOKEN_TTL_HOURS), secrets))
+            Some((who, Duration::days(AGENT_TOKEN_TTL_DAYS), secrets))
         }
         Runnable::Run { run, ttl } => {
             service = run.kind == RunKind::Service;
